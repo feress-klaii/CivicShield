@@ -11,6 +11,15 @@ management:
       exposure:
         include: health
 
+logging:
+  pattern:
+    level: "%5p [%X{correlationId:-}]"
+
+security:
+  jwt:
+    # Base64, at least 32 bytes once decoded. Same value as user-service. No default on purpose.
+    secret: ${JWT_SECRET}
+
 abuse:
   grpc:
     port: ${ABUSE_GRPC_PORT:9092}
