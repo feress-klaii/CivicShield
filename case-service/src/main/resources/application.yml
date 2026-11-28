@@ -1,0 +1,25 @@
+server:
+  port: ${CASE_HTTP_PORT:8083}
+
+spring:
+  application:
+    name: case-service
+
+  datasource:
+    url: ${CASE_DB_URL:jdbc:postgresql://localhost:5432/civicshield_cases}
+    username: ${POSTGRES_USER:civicshield}
+    password: ${POSTGRES_PASSWORD:change_me}
+
+  jpa:
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+
+  flyway:
+    enabled: true
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health

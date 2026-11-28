@@ -27,5 +27,6 @@
         <module>user-service</module>
         <module>report-service</module>
         <module>abuse-service</module>
+        <module>case-service</module>
     </modules>
 </project>
