@@ -9,7 +9,7 @@ import com.civicshield.abuse.grpc.RiskLevel;
 import org.junit.jupiter.api.Test;
 import org.springframework.boot.test.context.SpringBootTest;
 
-@SpringBootTest(properties = "abuse.grpc.enabled=false")
+@SpringBootTest(properties = {"abuse.grpc.enabled=false", "security.jwt.secret=AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"})
 class AbuseServiceApplicationTests {
 
     @Test
