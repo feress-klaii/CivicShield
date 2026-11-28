@@ -34,6 +34,23 @@
     </xs:restriction>
   </xs:simpleType>
 
+  <xs:simpleType name="Category">
+    <xs:restriction base="xs:string">
+      <xs:enumeration value="POTHOLE"/>
+      <xs:enumeration value="STREETLIGHT"/>
+      <xs:enumeration value="WATER_LEAK"/>
+      <xs:enumeration value="OVERFLOWING_CONTAINER"/>
+      <xs:enumeration value="DAMAGED_SIGN"/>
+      <xs:enumeration value="OTHER"/>
+    </xs:restriction>
+  </xs:simpleType>
+
+  <xs:simpleType name="Description">
+    <xs:restriction base="xs:string">
+      <xs:minLength value="1"/>
+      <xs:maxLength value="1000"/>
+    </xs:restriction>
+  </xs:simpleType>
   <xs:simpleType name="Latitude">
     <xs:restriction base="xs:double">
       <xs:minInclusive value="-90"/>
@@ -54,8 +71,8 @@
     <xs:complexType>
       <xs:sequence>
         <xs:element name="caseId" type="xs:string"/>
-        <xs:element name="category" type="xs:string"/>
-        <xs:element name="description" type="xs:string"/>
+        <xs:element name="category" type="wo:Category"/>
+        <xs:element name="description" type="wo:Description"/>
         <xs:element name="latitude" type="wo:Latitude"/>
         <xs:element name="longitude" type="wo:Longitude"/>
         <xs:element name="priority" type="wo:Priority"/>
