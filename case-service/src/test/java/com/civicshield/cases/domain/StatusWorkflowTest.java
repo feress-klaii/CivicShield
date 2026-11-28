@@ -3,9 +3,7 @@ package com.civicshield.cases.domain;
 import static com.civicshield.cases.domain.IncidentStatus.CLOSED;
 import static com.civicshield.cases.domain.IncidentStatus.IN_PROGRESS;
 import static com.civicshield.cases.domain.IncidentStatus.OPEN;
-import static com.civicshield.cases.domain.IncidentStatus.PENDING_WORK_ORDER;
 import static com.civicshield.cases.domain.IncidentStatus.RESOLVED;
-import static com.civicshield.cases.domain.IncidentStatus.WORK_ORDER_CREATED;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -28,10 +26,7 @@ class StatusWorkflowTest {
 
     @Test
     void allowedTransitionsAreAccepted() {
-        assertTrue(StatusWorkflow.canTransition(OPEN, WORK_ORDER_CREATED));
-        assertTrue(StatusWorkflow.canTransition(OPEN, PENDING_WORK_ORDER));
-        assertTrue(StatusWorkflow.canTransition(PENDING_WORK_ORDER, WORK_ORDER_CREATED));
-        assertTrue(StatusWorkflow.canTransition(WORK_ORDER_CREATED, IN_PROGRESS));
+        assertTrue(StatusWorkflow.canTransition(OPEN, IN_PROGRESS));
         assertTrue(StatusWorkflow.canTransition(IN_PROGRESS, RESOLVED));
         assertTrue(StatusWorkflow.canTransition(RESOLVED, CLOSED));
     }
@@ -53,13 +48,14 @@ class StatusWorkflowTest {
     @Test
     void skippingAStepIsRejected() {
         assertFalse(StatusWorkflow.canTransition(OPEN, RESOLVED));
-        assertFalse(StatusWorkflow.canTransition(PENDING_WORK_ORDER, IN_PROGRESS));
+        assertFalse(StatusWorkflow.canTransition(OPEN, CLOSED));
+        assertFalse(StatusWorkflow.canTransition(IN_PROGRESS, CLOSED));
     }
 
     @Test
     void goingBackwardsIsRejected() {
         assertFalse(StatusWorkflow.canTransition(IN_PROGRESS, OPEN));
-        assertFalse(StatusWorkflow.canTransition(WORK_ORDER_CREATED, PENDING_WORK_ORDER));
+        assertFalse(StatusWorkflow.canTransition(RESOLVED, IN_PROGRESS));
     }
 
     @Test
@@ -71,12 +67,15 @@ class StatusWorkflowTest {
     }
 
     @Test
-    void newIncidentIsOpenWithDefaults() {
+    void newIncidentIsOpenWithPendingWorkOrder() {
         Incident i = newIncident();
         assertEquals(OPEN, i.getStatus());
+        assertEquals(WorkOrderState.PENDING_WORK_ORDER, i.getWorkOrderState());
         assertEquals(Priority.MEDIUM, i.getPriority());
         assertEquals(AbuseRiskLevel.UNKNOWN, i.getAbuseRiskLevel());
+        assertEquals(0, i.getWorkOrderAttempts());
         assertNull(i.getWorkOrderId());
+        assertNull(i.getLastWorkOrderAttemptAt());
         assertEquals(T0, i.getCreatedAt());
         assertEquals(T0, i.getUpdatedAt());
     }
@@ -84,8 +83,8 @@ class StatusWorkflowTest {
     @Test
     void moveToUpdatesStatusAndTimestamp() {
         Incident i = newIncident();
-        i.moveTo(PENDING_WORK_ORDER, T1);
-        assertEquals(PENDING_WORK_ORDER, i.getStatus());
+        i.moveTo(IN_PROGRESS, T1);
+        assertEquals(IN_PROGRESS, i.getStatus());
         assertEquals(T1, i.getUpdatedAt());
         assertEquals(T0, i.getCreatedAt());
     }
