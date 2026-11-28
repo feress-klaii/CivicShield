@@ -36,7 +36,7 @@ paths:
           $ref: './error-model.yaml#/components/responses/Forbidden'
     get:
       summary: List reports
-      description: A CITIZEN sees only their own reports. AGENT and ADMIN see all.
+      description: A CITIZEN sees only their own reports. OPERATOR and ADMIN see all.
       parameters:
         - name: page
           in: query
@@ -89,7 +89,7 @@ components:
       properties:
         category:
           type: string
-          enum: [POTHOLE, BROKEN_LIGHT, GARBAGE, GRAFFITI, OTHER]
+          enum: [POTHOLE, BROKEN_LIGHT, ROAD_DAMAGE, WATER_LEAK, WASTE, DAMAGED_SIGN, OTHER]
         description:
           type: string
           minLength: 1
