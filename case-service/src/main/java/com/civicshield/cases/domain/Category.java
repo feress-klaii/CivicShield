@@ -1,6 +1,6 @@
 package com.civicshield.cases.domain;
 
-/** Same list as WorkOrder.xsd. Not final until the team confirms the official categories. */
+/** Official list from the team. OTHER is a catch-all that still needs confirming. */
 public enum Category {
-    POTHOLE, STREETLIGHT, WATER_LEAK, OVERFLOWING_CONTAINER, DAMAGED_SIGN, OTHER
+    POTHOLE, BROKEN_LIGHT, ROAD_DAMAGE, WATER_LEAK, WASTE, DAMAGED_SIGN, OTHER
 }

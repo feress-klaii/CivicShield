@@ -9,7 +9,7 @@ import jakarta.persistence.Table;
 import java.time.Instant;
 import java.util.UUID;
 
-/** One row per accepted status change. Rows are only ever added. */
+/** One row per accepted incident status change. Rows are only ever added. */
 @Entity
 @Table(name = "incident_status_history")
 public class StatusChange {

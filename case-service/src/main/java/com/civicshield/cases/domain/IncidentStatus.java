@@ -1,5 +1,6 @@
 package com.civicshield.cases.domain;
 
+/** The municipal case workflow. Independent of the work order state. */
 public enum IncidentStatus {
-    OPEN, PENDING_WORK_ORDER, WORK_ORDER_CREATED, IN_PROGRESS, RESOLVED, CLOSED
+    OPEN, IN_PROGRESS, RESOLVED, CLOSED
 }

@@ -47,8 +47,18 @@ public class Incident {
     @Column(name = "abuse_risk_level", nullable = false, length = 10)
     private AbuseRiskLevel abuseRiskLevel;
 
+    @Enumerated(EnumType.STRING)
+    @Column(name = "work_order_state", nullable = false, length = 30)
+    private WorkOrderState workOrderState;
+
     @Column(name = "work_order_id", length = 100)
     private String workOrderId;
+
+    @Column(name = "work_order_attempts", nullable = false)
+    private int workOrderAttempts;
+
+    @Column(name = "last_work_order_attempt_at")
+    private Instant lastWorkOrderAttemptAt;
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
@@ -73,21 +83,48 @@ public class Incident {
         i.status = IncidentStatus.OPEN;
         i.clusterId = clusterId;
         i.abuseRiskLevel = abuseRiskLevel == null ? AbuseRiskLevel.UNKNOWN : abuseRiskLevel;
+        i.workOrderState = WorkOrderState.PENDING_WORK_ORDER;
+        i.workOrderAttempts = 0;
         i.createdAt = now;
         i.updatedAt = now;
         return i;
     }
 
-    /** Applies a status change if the workflow allows it, otherwise throws and changes nothing. */
+    /** Applies an incident status change if the workflow allows it, otherwise throws and changes nothing. */
     public void moveTo(IncidentStatus next, Instant now) {
         StatusWorkflow.require(status, next);
         this.status = next;
         this.updatedAt = now;
     }
 
-    public void attachWorkOrder(String workOrderId, Instant now) {
-        this.workOrderId = workOrderId;
+    /** True while the work order is still missing and the incident is still being handled. */
+    public boolean canRequestWorkOrder() {
+        return workOrderState == WorkOrderState.PENDING_WORK_ORDER
+                && (status == IncidentStatus.OPEN || status == IncidentStatus.IN_PROGRESS);
+    }
+
+    /** The legacy system did not answer. The work order stays pending and can be retried. */
+    public void recordWorkOrderFailure(Instant now) {
+        requireWorkOrderAllowed();
+        this.workOrderAttempts++;
+        this.lastWorkOrderAttemptAt = now;
         this.updatedAt = now;
+    }
+
+    /** The legacy system created the work order. The incident status is not touched. */
+    public void recordWorkOrderCreated(String workOrderId, Instant now) {
+        requireWorkOrderAllowed();
+        this.workOrderAttempts++;
+        this.lastWorkOrderAttemptAt = now;
+        this.workOrderId = workOrderId;
+        this.workOrderState = WorkOrderState.CREATED;
+        this.updatedAt = now;
+    }
+
+    private void requireWorkOrderAllowed() {
+        if (!canRequestWorkOrder()) {
+            throw new WorkOrderNotAllowedException(status, workOrderState);
+        }
     }
 
     public UUID getId() {
@@ -130,8 +167,20 @@ public class Incident {
         return abuseRiskLevel;
     }
 
+    public WorkOrderState getWorkOrderState() {
+        return workOrderState;
+    }
+
     public String getWorkOrderId() {
         return workOrderId;
+    }
+
+    public int getWorkOrderAttempts() {
+        return workOrderAttempts;
+    }
+
+    public Instant getLastWorkOrderAttemptAt() {
+        return lastWorkOrderAttemptAt;
     }
 
     public Instant getCreatedAt() {
