@@ -11,6 +11,8 @@ option java_outer_classname = "CorrelationProto";
 // Metadata on every call (not part of the messages):
 //   authorization: Bearer <JWT>
 //   x-correlation-id: <uuid>
+// The JWT is a short lived service token minted by the calling service,
+// not an end user token, so anonymous reports can be checked too.
 // Errors use gRPC Status: UNAUTHENTICATED, PERMISSION_DENIED,
 // INVALID_ARGUMENT, UNAVAILABLE. Client deadline: 2 s.
 
@@ -18,6 +20,8 @@ service CorrelationService {
   // Checks whether a new report duplicates an existing one.
   // The server also stores the summary in correlation_db so later
   // calls (including the stream) can find it.
+  // Idempotent on report_id: sending the same report_id again must not
+  // create a second stored summary.
   rpc FindDuplicates(ReportSummary) returns (DuplicateResult);
 
   // Server streaming: reports near a point, used by case-service.
@@ -27,8 +31,8 @@ service CorrelationService {
 
 message ReportSummary {
   string report_id = 1;
-  string user_id = 2;
-  string category = 3;      // e.g. POTHOLE, BROKEN_LIGHT
+  string user_id = 2;       // ignored by correlation, kept for compatibility
+  string category = 3;      // POTHOLE, STREETLIGHT, WATER_LEAK, OVERFLOWING_CONTAINER, DAMAGED_SIGN, OTHER
   string description = 4;
   double latitude = 5;
   double longitude = 6;
@@ -40,6 +44,9 @@ message DuplicateResult {
   string duplicate_of_report_id = 2;   // empty if not a duplicate
   double similarity = 3;               // 0.0 to 1.0
   repeated string nearby_report_ids = 4;
+  double confidence = 5;               // 0.0 to 1.0, confidence in the decision
+  repeated string reasons = 6;         // e.g. SAME_CATEGORY, WITHIN_50M, SIMILAR_TEXT
+  string cluster_id = 7;               // empty if the report belongs to no cluster
 }
 
 message NearbyRequest {
