@@ -9,8 +9,8 @@ import jakarta.validation.constraints.Size;
 
 public record CreateReportRequest(
         @NotNull
-        @Pattern(regexp = "POTHOLE|BROKEN_LIGHT|GARBAGE|GRAFFITI|OTHER",
-                message = "must be one of POTHOLE, BROKEN_LIGHT, GARBAGE, GRAFFITI, OTHER")
+        @Pattern(regexp = "POTHOLE|BROKEN_LIGHT|ROAD_DAMAGE|WATER_LEAK|WASTE|DAMAGED_SIGN|OTHER",
+                message = "must be one of POTHOLE, BROKEN_LIGHT, ROAD_DAMAGE, WATER_LEAK, WASTE, DAMAGED_SIGN, OTHER")
         String category,
 
         @NotBlank
