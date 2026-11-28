@@ -1,0 +1,318 @@
+openapi: 3.0.3
+info:
+  title: CivicShield case-service
+  version: 1.0.0
+  description: >
+    Incidents (cases) created from analysed reports, their status workflow
+    and their history. When an incident is created, case-service tries to
+    create a work order in the legacy municipal system over SOAP. If that
+    system is unavailable, the incident is still saved with status
+    PENDING_WORK_ORDER. The incident id is the SOAP caseId.
+servers:
+  - url: http://localhost:8083
+security:
+  - bearerAuth: []
+paths:
+  /api/v1/internal/incidents:
+    post:
+      summary: Create an incident from a report (service to service)
+      description: >
+        Called by report-service. Requires a service token (role SERVICE).
+        Blocked at the gateway. Idempotent on reportId: sending the same
+        reportId again returns the existing incident with status 200.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateIncidentRequest'
+      responses:
+        '201':
+          description: Incident created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Incident'
+        '200':
+          description: An incident already exists for this reportId
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Incident'
+        '400':
+          $ref: './error-model.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: './error-model.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: './error-model.yaml#/components/responses/Forbidden'
+  /api/v1/incidents:
+    get:
+      summary: List incidents
+      description: Roles OPERATOR and ADMIN.
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/IncidentStatus'
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 0, default: 0 }
+        - name: size
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        '200':
+          description: Page of incidents, newest first
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Incident'
+        '400':
+          $ref: './error-model.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: './error-model.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: './error-model.yaml#/components/responses/Forbidden'
+  /api/v1/incidents/{id}:
+    get:
+      summary: Get one incident
+      description: Roles OPERATOR and ADMIN.
+      parameters:
+        - $ref: '#/components/parameters/IncidentId'
+      responses:
+        '200':
+          description: The incident
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Incident'
+        '401':
+          $ref: './error-model.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: './error-model.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: './error-model.yaml#/components/responses/NotFound'
+  /api/v1/incidents/{id}/status:
+    patch:
+      summary: Change the status of an incident
+      description: >
+        Roles OPERATOR and ADMIN. Only the transitions listed under
+        IncidentStatus are allowed. Anything else returns 409 with code
+        INVALID_STATUS_TRANSITION. A change that sets the same status is
+        rejected the same way. Every accepted change is added to the history.
+      parameters:
+        - $ref: '#/components/parameters/IncidentId'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChangeStatusRequest'
+      responses:
+        '200':
+          description: Updated incident
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Incident'
+        '400':
+          $ref: './error-model.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: './error-model.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: './error-model.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: './error-model.yaml#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+  /api/v1/incidents/{id}/history:
+    get:
+      summary: Status history of an incident
+      description: Roles OPERATOR and ADMIN. Oldest change first. Rows are never edited.
+      parameters:
+        - $ref: '#/components/parameters/IncidentId'
+      responses:
+        '200':
+          description: List of status changes
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/StatusChange'
+        '401':
+          $ref: './error-model.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: './error-model.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: './error-model.yaml#/components/responses/NotFound'
+  /api/v1/incidents/{id}/work-order:
+    post:
+      summary: Create or retry the work order for an incident
+      description: >
+        Roles OPERATOR and ADMIN. Allowed when the status is OPEN or
+        PENDING_WORK_ORDER. Calls the legacy system over SOAP. On success the
+        status becomes WORK_ORDER_CREATED. If the legacy system is still
+        unavailable the response is 200 and the status stays
+        PENDING_WORK_ORDER, so no incident is ever lost.
+      parameters:
+        - $ref: '#/components/parameters/IncidentId'
+      responses:
+        '200':
+          description: Incident after the attempt
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Incident'
+        '401':
+          $ref: './error-model.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: './error-model.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: './error-model.yaml#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: >
+        User token from user-service (roles OPERATOR or ADMIN), or a service
+        token (role SERVICE, short lifetime) on /api/v1/internal/** only.
+  parameters:
+    IncidentId:
+      name: id
+      in: path
+      required: true
+      schema: { type: string, format: uuid }
+  responses:
+    Conflict:
+      description: >
+        The request conflicts with the current state. Code
+        INVALID_STATUS_TRANSITION.
+      content:
+        application/json:
+          schema:
+            $ref: './error-model.yaml#/components/schemas/ErrorResponse'
+  schemas:
+    Category:
+      type: string
+      description: >
+        Same list as the WorkOrder XSD. Not final until the team confirms
+        the official category list.
+      enum: [POTHOLE, STREETLIGHT, WATER_LEAK, OVERFLOWING_CONTAINER, DAMAGED_SIGN, OTHER]
+    Priority:
+      type: string
+      enum: [LOW, MEDIUM, HIGH, URGENT]
+    AbuseRiskLevel:
+      type: string
+      description: Result of abuse-service. HIGH never rejects an incident, it asks for manual review.
+      enum: [NONE, LOW, MEDIUM, HIGH, UNKNOWN]
+    IncidentStatus:
+      type: string
+      description: >
+        Allowed transitions: OPEN to WORK_ORDER_CREATED or PENDING_WORK_ORDER.
+        PENDING_WORK_ORDER to WORK_ORDER_CREATED. WORK_ORDER_CREATED to
+        IN_PROGRESS. IN_PROGRESS to RESOLVED. RESOLVED to CLOSED.
+        CLOSED is final.
+      enum: [OPEN, PENDING_WORK_ORDER, WORK_ORDER_CREATED, IN_PROGRESS, RESOLVED, CLOSED]
+    CreateIncidentRequest:
+      type: object
+      required: [reportId, category, description, latitude, longitude]
+      properties:
+        reportId:
+          type: string
+          format: uuid
+        category:
+          $ref: '#/components/schemas/Category'
+        description:
+          type: string
+          minLength: 1
+          maxLength: 1000
+        latitude:
+          type: number
+          format: double
+          minimum: -90
+          maximum: 90
+        longitude:
+          type: number
+          format: double
+          minimum: -180
+          maximum: 180
+        priority:
+          $ref: '#/components/schemas/Priority'
+        clusterId:
+          type: string
+          description: Cluster id from correlation-service, stored only as an external reference.
+        abuseRiskLevel:
+          $ref: '#/components/schemas/AbuseRiskLevel'
+    ChangeStatusRequest:
+      type: object
+      required: [status]
+      properties:
+        status:
+          $ref: '#/components/schemas/IncidentStatus'
+        note:
+          type: string
+          maxLength: 500
+    Incident:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        reportId:
+          type: string
+          format: uuid
+        category:
+          $ref: '#/components/schemas/Category'
+        description:
+          type: string
+        latitude:
+          type: number
+          format: double
+        longitude:
+          type: number
+          format: double
+        priority:
+          $ref: '#/components/schemas/Priority'
+        status:
+          $ref: '#/components/schemas/IncidentStatus'
+        clusterId:
+          type: string
+          nullable: true
+        abuseRiskLevel:
+          $ref: '#/components/schemas/AbuseRiskLevel'
+        workOrderId:
+          type: string
+          nullable: true
+          description: Set once the legacy system created the work order.
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    StatusChange:
+      type: object
+      properties:
+        fromStatus:
+          allOf:
+            - $ref: '#/components/schemas/IncidentStatus'
+          nullable: true
+        toStatus:
+          $ref: '#/components/schemas/IncidentStatus'
+        changedBy:
+          type: string
+          description: User id, or the service name for automatic changes.
+        note:
+          type: string
+          nullable: true
+        changedAt:
+          type: string
+          format: date-time
