@@ -9,6 +9,8 @@ option java_outer_classname = "AbuseProto";
 // Metadata on every call (not part of the messages):
 //   authorization: Bearer <JWT>
 //   x-correlation-id: <uuid>
+// The JWT is a short lived service token minted by the calling service,
+// not an end user token, so anonymous reports can be scored too.
 // Errors use gRPC Status: UNAUTHENTICATED, PERMISSION_DENIED,
 // INVALID_ARGUMENT, UNAVAILABLE. Client deadline: 2 s.
 
@@ -23,8 +25,19 @@ service AbuseService {
 
 message ReportText {
   string report_id = 1;
+  // Pseudonymous reporter key (for example a hash). Never the raw device token.
   string user_id = 2;
   string text = 3;
+}
+
+// Graduated risk. A high risk never rejects a report automatically,
+// it recommends manual review.
+enum RiskLevel {
+  RISK_LEVEL_UNSPECIFIED = 0;
+  RISK_LEVEL_NONE = 1;
+  RISK_LEVEL_LOW = 2;
+  RISK_LEVEL_MEDIUM = 3;
+  RISK_LEVEL_HIGH = 4;
 }
 
 message AbuseScore {
@@ -32,6 +45,8 @@ message AbuseScore {
   int32 score = 2;                 // 0 (clean) to 100 (abusive)
   bool flagged = 3;                // true if score >= threshold
   repeated string reasons = 4;     // e.g. KEYWORD, REPEATED_TEXT, RATE
+  RiskLevel risk_level = 5;
+  bool manual_review_recommended = 6;
 }
 
 message BatchSummary {
@@ -39,4 +54,6 @@ message BatchSummary {
   int32 flagged_count = 2;
   double average_score = 3;
   int32 max_score = 4;
+  // One result per received report, in the order received.
+  repeated AbuseScore results = 5;
 }
