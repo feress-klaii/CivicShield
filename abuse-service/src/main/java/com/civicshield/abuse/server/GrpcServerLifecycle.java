@@ -1,7 +1,10 @@
 package com.civicshield.abuse.server;
 
+import com.civicshield.abuse.security.AuthInterceptor;
+import com.civicshield.abuse.security.CorrelationIdInterceptor;
 import io.grpc.Server;
 import io.grpc.ServerBuilder;
+import io.grpc.ServerInterceptors;
 import java.io.IOException;
 import java.util.concurrent.TimeUnit;
 import org.slf4j.Logger;
@@ -19,17 +22,27 @@ public class GrpcServerLifecycle implements SmartLifecycle {
 
     private final int port;
     private final AbuseGrpcService service;
+    private final AuthInterceptor auth;
+    private final CorrelationIdInterceptor correlation;
     private Server server;
 
-    public GrpcServerLifecycle(@Value("${abuse.grpc.port}") int port, AbuseGrpcService service) {
+    public GrpcServerLifecycle(@Value("${abuse.grpc.port}") int port,
+                               AbuseGrpcService service,
+                               AuthInterceptor auth,
+                               CorrelationIdInterceptor correlation) {
         this.port = port;
         this.service = service;
+        this.auth = auth;
+        this.correlation = correlation;
     }
 
     @Override
     public void start() {
         try {
-            server = ServerBuilder.forPort(port).addService(service).build().start();
+            // The last interceptor in the list runs first: correlation id, then auth.
+            server = ServerBuilder.forPort(port)
+                    .addService(ServerInterceptors.intercept(service, auth, correlation))
+                    .build().start();
             log.info("gRPC server listening on port {}", port);
         } catch (IOException e) {
             throw new IllegalStateException("Cannot start gRPC server on port " + port, e);
