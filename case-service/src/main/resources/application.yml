@@ -18,8 +18,20 @@ spring:
   flyway:
     enabled: true
 
+  jackson:
+    default-property-inclusion: non_null
+
 management:
   endpoints:
     web:
       exposure:
         include: health
+
+logging:
+  pattern:
+    level: "%5p [%X{correlationId:-}]"
+
+security:
+  jwt:
+    # Base64, at least 32 bytes once decoded. Same value as user-service. No default on purpose.
+    secret: ${JWT_SECRET}
