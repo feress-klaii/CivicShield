@@ -57,7 +57,7 @@ class ReportControllerTest {
     void createsReportForCitizen() throws Exception {
         UUID userId = UUID.randomUUID();
 
-        mockMvc.perform(post("/reports")
+        mockMvc.perform(post("/api/v1/reports")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + token(userId, "CITIZEN", inMinutes(15)))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(VALID_BODY))
@@ -74,7 +74,7 @@ class ReportControllerTest {
                 {"category":"POTHOLE","description":"Big hole","latitude":120,"longitude":10.18}
                 """;
 
-        mockMvc.perform(post("/reports")
+        mockMvc.perform(post("/api/v1/reports")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + token(UUID.randomUUID(), "CITIZEN", inMinutes(15)))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(badBody))
@@ -86,7 +86,7 @@ class ReportControllerTest {
 
     @Test
     void rejectsMissingToken() throws Exception {
-        mockMvc.perform(post("/reports")
+        mockMvc.perform(post("/api/v1/reports")
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(VALID_BODY))
                 .andExpect(status().isUnauthorized())
@@ -95,7 +95,7 @@ class ReportControllerTest {
 
     @Test
     void rejectsExpiredToken() throws Exception {
-        mockMvc.perform(post("/reports")
+        mockMvc.perform(post("/api/v1/reports")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + token(UUID.randomUUID(), "CITIZEN", inMinutes(-5)))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(VALID_BODY))
@@ -105,7 +105,7 @@ class ReportControllerTest {
 
     @Test
     void rejectsNonCitizenRole() throws Exception {
-        mockMvc.perform(post("/reports")
+        mockMvc.perform(post("/api/v1/reports")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + token(UUID.randomUUID(), "OPERATOR", inMinutes(15)))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(VALID_BODY))
@@ -118,7 +118,7 @@ class ReportControllerTest {
                 {"category":"WATER_LEAK","description":"Pipe burst on the corner","latitude":36.8,"longitude":10.18}
                 """;
 
-        mockMvc.perform(post("/reports")
+        mockMvc.perform(post("/api/v1/reports")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + token(UUID.randomUUID(), "CITIZEN", inMinutes(15)))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(body))
@@ -132,7 +132,7 @@ class ReportControllerTest {
                 {"category":"GARBAGE","description":"Trash on the street","latitude":36.8,"longitude":10.18}
                 """;
 
-        mockMvc.perform(post("/reports")
+        mockMvc.perform(post("/api/v1/reports")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + token(UUID.randomUUID(), "CITIZEN", inMinutes(15)))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(body))
