@@ -94,8 +94,8 @@ public class CorrelationGrpcService extends CorrelationServiceGrpc.CorrelationSe
         if (r.getReportId().isBlank() || r.getReportId().length() > 64) {
             return "report_id must be 1 to 64 characters";
         }
-        if (r.getCategory().isBlank()) {
-            return "category must not be blank";
+        if (r.getCategory().isBlank() || r.getCategory().length() > 50) {
+            return "category must be 1 to 50 characters";
         }
         if (r.getDescription().length() > 1000) {
             return "description must be at most 1000 characters";
