@@ -8,7 +8,7 @@ servers:
 security:
   - bearerAuth: []
 paths:
-  /reports:
+  /api/v1/reports:
     post:
       summary: Create a report
       description: >
@@ -55,7 +55,7 @@ paths:
                   $ref: '#/components/schemas/ReportResponse'
         '401':
           $ref: './error-model.yaml#/components/responses/Unauthorized'
-  /reports/{id}:
+  /api/v1/reports/{id}:
     get:
       summary: Get one report
       parameters:
