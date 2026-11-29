@@ -1,0 +1,30 @@
+server:
+  port: 8084
+
+spring:
+  application:
+    name: correlation-service
+  datasource:
+    url: ${CORRELATION_DB_URL:jdbc:postgresql://localhost:5432/civicshield_correlation}
+    username: ${POSTGRES_USER:civicshield}
+    password: ${POSTGRES_PASSWORD:change_me}
+  flyway:
+    enabled: true
+
+grpc:
+  server:
+    port: ${GRPC_PORT:9090}
+
+correlation:
+  radius-meters: 100
+  min-similarity: 0.5
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+
+logging:
+  pattern:
+    level: "%5p [corr=%X{correlationId:-none}]"
