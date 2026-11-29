@@ -112,6 +112,33 @@ class ReportControllerTest {
                 .andExpect(status().isForbidden())
                 .andExpect(jsonPath("$.code").value("FORBIDDEN"));
     }
+    @Test
+    void acceptsNewCategory() throws Exception {
+        String body = """
+                {"category":"WATER_LEAK","description":"Pipe burst on the corner","latitude":36.8,"longitude":10.18}
+                """;
+
+        mockMvc.perform(post("/reports")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token(UUID.randomUUID(), "CITIZEN", inMinutes(15)))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isCreated())
+                .andExpect(jsonPath("$.category").value("WATER_LEAK"));
+    }
+
+    @Test
+    void rejectsRetiredCategory() throws Exception {
+        String body = """
+                {"category":"GARBAGE","description":"Trash on the street","latitude":36.8,"longitude":10.18}
+                """;
+
+        mockMvc.perform(post("/reports")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token(UUID.randomUUID(), "CITIZEN", inMinutes(15)))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(body))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.code").value("VALIDATION_ERROR"));
+    }
 
     private static String token(UUID userId, String role, Date expiration) {
         SecretKey key = Keys.hmacShaKeyFor(Decoders.BASE64.decode(SECRET_B64));
