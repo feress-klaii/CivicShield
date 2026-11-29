@@ -37,9 +37,10 @@
   <xs:simpleType name="Category">
     <xs:restriction base="xs:string">
       <xs:enumeration value="POTHOLE"/>
-      <xs:enumeration value="STREETLIGHT"/>
+      <xs:enumeration value="BROKEN_LIGHT"/>
+      <xs:enumeration value="ROAD_DAMAGE"/>
       <xs:enumeration value="WATER_LEAK"/>
-      <xs:enumeration value="OVERFLOWING_CONTAINER"/>
+      <xs:enumeration value="WASTE"/>
       <xs:enumeration value="DAMAGED_SIGN"/>
       <xs:enumeration value="OTHER"/>
     </xs:restriction>

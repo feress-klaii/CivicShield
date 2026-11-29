@@ -1,13 +1,17 @@
 openapi: 3.0.3
 info:
   title: CivicShield case-service
-  version: 1.0.0
+  version: 1.1.0
   description: >
     Incidents (cases) created from analysed reports, their status workflow
-    and their history. When an incident is created, case-service tries to
-    create a work order in the legacy municipal system over SOAP. If that
-    system is unavailable, the incident is still saved with status
-    PENDING_WORK_ORDER. The incident id is the SOAP caseId.
+    and their history. The incident status and the work order state are two
+    separate things. The status (OPEN, IN_PROGRESS, RESOLVED, CLOSED) is the
+    municipal workflow. The work order state (PENDING_WORK_ORDER, CREATED) says
+    whether the legacy municipal system accepted the work order over SOAP.
+    When an incident is created, case-service tries to create the work order
+    right away. If the legacy system is unavailable, the incident is still
+    saved as OPEN and the work order stays PENDING_WORK_ORDER, so it can be
+    retried later. The incident id is the SOAP caseId.
 servers:
   - url: http://localhost:8083
 security:
@@ -19,7 +23,10 @@ paths:
       description: >
         Called by report-service. Requires a service token (role SERVICE).
         Blocked at the gateway. Idempotent on reportId: sending the same
-        reportId again returns the existing incident with status 200.
+        reportId again returns the existing incident with status 200. The
+        incident is always saved. The work order attempt happens afterwards,
+        so workOrderState in the response is either CREATED or
+        PENDING_WORK_ORDER.
       requestBody:
         required: true
         content:
@@ -55,6 +62,11 @@ paths:
           required: false
           schema:
             $ref: '#/components/schemas/IncidentStatus'
+        - name: workOrderState
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/WorkOrderState'
         - name: page
           in: query
           schema: { type: integer, minimum: 0, default: 0 }
@@ -100,9 +112,9 @@ paths:
       summary: Change the status of an incident
       description: >
         Roles OPERATOR and ADMIN. Only the transitions listed under
-        IncidentStatus are allowed. Anything else returns 409 with code
-        INVALID_STATUS_TRANSITION. A change that sets the same status is
-        rejected the same way. Every accepted change is added to the history.
+        IncidentStatus are allowed. Anything else, including setting the same
+        status, returns 409 with code INVALID_STATUS_TRANSITION. Every accepted
+        change is added to the history. This never changes the work order state.
       parameters:
         - $ref: '#/components/parameters/IncidentId'
       requestBody:
@@ -153,11 +165,13 @@ paths:
     post:
       summary: Create or retry the work order for an incident
       description: >
-        Roles OPERATOR and ADMIN. Allowed when the status is OPEN or
-        PENDING_WORK_ORDER. Calls the legacy system over SOAP. On success the
-        status becomes WORK_ORDER_CREATED. If the legacy system is still
-        unavailable the response is 200 and the status stays
-        PENDING_WORK_ORDER, so no incident is ever lost.
+        Roles OPERATOR and ADMIN. Allowed only while workOrderState is
+        PENDING_WORK_ORDER and the status is OPEN or IN_PROGRESS, otherwise 409
+        with code WORK_ORDER_NOT_ALLOWED. Calls the legacy system over SOAP. On
+        success workOrderState becomes CREATED and workOrderId is set. If the
+        legacy system is unavailable the response is still 200: workOrderState
+        stays PENDING_WORK_ORDER and workOrderAttempts increases, so no
+        incident is ever lost. The incident status is never changed by this call.
       parameters:
         - $ref: '#/components/parameters/IncidentId'
       responses:
@@ -194,7 +208,7 @@ components:
     Conflict:
       description: >
         The request conflicts with the current state. Code
-        INVALID_STATUS_TRANSITION.
+        INVALID_STATUS_TRANSITION or WORK_ORDER_NOT_ALLOWED.
       content:
         application/json:
           schema:
@@ -203,9 +217,9 @@ components:
     Category:
       type: string
       description: >
-        Same list as the WorkOrder XSD. Not final until the team confirms
-        the official category list.
-      enum: [POTHOLE, STREETLIGHT, WATER_LEAK, OVERFLOWING_CONTAINER, DAMAGED_SIGN, OTHER]
+        Same list as the WorkOrder XSD. OTHER is a catch-all that the team
+        still has to confirm.
+      enum: [POTHOLE, BROKEN_LIGHT, ROAD_DAMAGE, WATER_LEAK, WASTE, DAMAGED_SIGN, OTHER]
     Priority:
       type: string
       enum: [LOW, MEDIUM, HIGH, URGENT]
@@ -216,11 +230,15 @@ components:
     IncidentStatus:
       type: string
       description: >
-        Allowed transitions: OPEN to WORK_ORDER_CREATED or PENDING_WORK_ORDER.
-        PENDING_WORK_ORDER to WORK_ORDER_CREATED. WORK_ORDER_CREATED to
-        IN_PROGRESS. IN_PROGRESS to RESOLVED. RESOLVED to CLOSED.
-        CLOSED is final.
-      enum: [OPEN, PENDING_WORK_ORDER, WORK_ORDER_CREATED, IN_PROGRESS, RESOLVED, CLOSED]
+        The municipal workflow. Allowed transitions: OPEN to IN_PROGRESS,
+        IN_PROGRESS to RESOLVED, RESOLVED to CLOSED. CLOSED is final.
+      enum: [OPEN, IN_PROGRESS, RESOLVED, CLOSED]
+    WorkOrderState:
+      type: string
+      description: >
+        Whether the legacy municipal system accepted the work order. A new
+        incident starts as PENDING_WORK_ORDER.
+      enum: [PENDING_WORK_ORDER, CREATED]
     CreateIncidentRequest:
       type: object
       required: [reportId, category, description, latitude, longitude]
@@ -248,6 +266,7 @@ components:
           $ref: '#/components/schemas/Priority'
         clusterId:
           type: string
+          maxLength: 100
           description: Cluster id from correlation-service, stored only as an external reference.
         abuseRiskLevel:
           $ref: '#/components/schemas/AbuseRiskLevel'
@@ -283,15 +302,24 @@ components:
           $ref: '#/components/schemas/Priority'
         status:
           $ref: '#/components/schemas/IncidentStatus'
+        workOrderState:
+          $ref: '#/components/schemas/WorkOrderState'
+        workOrderId:
+          type: string
+          nullable: true
+          description: Set once the legacy system created the work order.
+        workOrderAttempts:
+          type: integer
+          minimum: 0
+        lastWorkOrderAttemptAt:
+          type: string
+          format: date-time
+          nullable: true
         clusterId:
           type: string
           nullable: true
         abuseRiskLevel:
           $ref: '#/components/schemas/AbuseRiskLevel'
-        workOrderId:
-          type: string
-          nullable: true
-          description: Set once the legacy system created the work order.
         createdAt:
           type: string
           format: date-time
@@ -302,9 +330,10 @@ components:
       type: object
       properties:
         fromStatus:
-          allOf:
-            - $ref: '#/components/schemas/IncidentStatus'
+          type: string
           nullable: true
+          description: Null for the first entry, when the incident was created.
+          enum: [OPEN, IN_PROGRESS, RESOLVED, CLOSED, null]
         toStatus:
           $ref: '#/components/schemas/IncidentStatus'
         changedBy:

@@ -32,7 +32,7 @@ service CorrelationService {
 message ReportSummary {
   string report_id = 1;
   string user_id = 2;       // ignored by correlation, kept for compatibility
-  string category = 3;      // POTHOLE, STREETLIGHT, WATER_LEAK, OVERFLOWING_CONTAINER, DAMAGED_SIGN, OTHER
+  string category = 3;      // POTHOLE, BROKEN_LIGHT, ROAD_DAMAGE, WATER_LEAK, WASTE, DAMAGED_SIGN, OTHER
   string description = 4;
   double latitude = 5;
   double longitude = 6;
