@@ -29,5 +29,6 @@
         <module>abuse-service</module>
         <module>case-service</module>
         <module>municipal-legacy-sim</module>
+        <module>correlation-service</module>
     </modules>
 </project>
