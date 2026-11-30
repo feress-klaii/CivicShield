@@ -18,9 +18,11 @@ import com.civicshield.report.dto.CreateReportRequest;
 import com.civicshield.report.dto.ReportResponse;
 import com.civicshield.report.entity.Report;
 import com.civicshield.report.exception.BadRequestException;
+import com.civicshield.report.logging.CorrelationIdFilter;
 import com.civicshield.report.security.AuthenticatedUser;
 import com.civicshield.report.service.ReportService;
 
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 
 @RestController
@@ -36,8 +38,9 @@ public class ReportController {
     @PostMapping
     public ResponseEntity<ReportResponse> create(
             @Valid @RequestBody CreateReportRequest request,
-            @AuthenticationPrincipal AuthenticatedUser user) {
-        Report saved = reportService.create(user, request);
+            @AuthenticationPrincipal AuthenticatedUser user,
+            HttpServletRequest http) {
+        Report saved = reportService.create(user, request, CorrelationIdFilter.current(http));
         return ResponseEntity
                 .created(URI.create("/api/v1/reports/" + saved.getId()))
                 .body(ReportResponse.from(saved));
