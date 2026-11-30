@@ -11,8 +11,8 @@ import org.springframework.context.annotation.Configuration;
 public class ScoringConfiguration {
 
     @Bean
-    ScoringEngine scoringEngine() {
-        return new ScoringEngine(ScoringConfig.defaults(), ActivityLookup.NONE);
+    ScoringEngine scoringEngine(ActivityLookup activity) {
+        return new ScoringEngine(ScoringConfig.defaults(), activity);
     }
 
     @Bean

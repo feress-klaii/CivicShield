@@ -1,8 +1,7 @@
 package com.civicshield.abuse.scoring;
 
 /**
- * History of a pseudonymous reporter. The first implementation knows nothing;
- * a PostgreSQL implementation replaces it later.
+ * History of a pseudonymous reporter.
  */
 public interface ActivityLookup {
 
@@ -11,6 +10,14 @@ public interface ActivityLookup {
 
     /** How many reports this user sent in the last hour. */
     int recentReportCount(String userId);
+
+    /**
+     * Records the report, once per report id, and returns the history as it was
+     * before that report. A retry therefore gets the same view and never counts itself.
+     */
+    default ActivityLookup observe(String reportId, String userId, String textHash) {
+        return this;
+    }
 
     ActivityLookup NONE = new ActivityLookup() {
         @Override

@@ -5,6 +5,7 @@ import com.civicshield.abuse.grpc.AbuseServiceGrpc;
 import com.civicshield.abuse.grpc.BatchSummary;
 import com.civicshield.abuse.grpc.ReportText;
 import com.civicshield.abuse.grpc.RiskLevel;
+import com.civicshield.abuse.scoring.ActivityStoreUnavailableException;
 import com.civicshield.abuse.scoring.RiskBand;
 import com.civicshield.abuse.scoring.ScoreResult;
 import com.civicshield.abuse.scoring.ScoringEngine;
@@ -29,14 +30,18 @@ public class AbuseGrpcService extends AbuseServiceGrpc.AbuseServiceImplBase {
 
     @Override
     public void scoreReport(ReportText request, StreamObserver<AbuseScore> responseObserver) {
-        if (request.getReportId().isBlank()) {
+        String problem = validate(request);
+        if (problem != null) {
             responseObserver.onError(Status.INVALID_ARGUMENT
-                    .withDescription("report_id is required").asRuntimeException());
+                    .withDescription(problem).asRuntimeException());
             return;
         }
         try {
             responseObserver.onNext(toProto(request));
             responseObserver.onCompleted();
+        } catch (ActivityStoreUnavailableException e) {
+            log.warn("ScoreReport reportId={} activity store unavailable", request.getReportId());
+            responseObserver.onError(unavailable().asRuntimeException());
         } catch (RuntimeException e) {
             log.error("ScoreReport failed", e);
             responseObserver.onError(Status.INTERNAL
@@ -55,8 +60,9 @@ public class AbuseGrpcService extends AbuseServiceGrpc.AbuseServiceImplBase {
                 if (finished) {
                     return;
                 }
-                if (report.getReportId().isBlank()) {
-                    fail(Status.INVALID_ARGUMENT.withDescription("report_id is required"));
+                String problem = validate(report);
+                if (problem != null) {
+                    fail(Status.INVALID_ARGUMENT.withDescription(problem));
                     return;
                 }
                 if (results.size() >= MAX_BATCH_SIZE) {
@@ -66,6 +72,9 @@ public class AbuseGrpcService extends AbuseServiceGrpc.AbuseServiceImplBase {
                 }
                 try {
                     results.add(toProto(report));
+                } catch (ActivityStoreUnavailableException e) {
+                    log.warn("ScoreBatch activity store unavailable");
+                    fail(unavailable());
                 } catch (RuntimeException e) {
                     log.error("ScoreBatch failed", e);
                     fail(Status.INTERNAL.withDescription("scoring failed"));
@@ -112,8 +121,23 @@ public class AbuseGrpcService extends AbuseServiceGrpc.AbuseServiceImplBase {
         };
     }
 
+    // The messages never repeat submitted values.
+    private static String validate(ReportText report) {
+        if (report.getReportId().isBlank() || report.getReportId().length() > 64) {
+            return "report_id must be 1 to 64 characters";
+        }
+        if (report.getUserId().length() > 100) {
+            return "user_id must be at most 100 characters";
+        }
+        return null;
+    }
+
+    private static Status unavailable() {
+        return Status.UNAVAILABLE.withDescription("Abuse activity store unavailable");
+    }
+
     private AbuseScore toProto(ReportText report) {
-        ScoreResult r = engine.score(report.getUserId(), report.getText());
+        ScoreResult r = engine.score(report.getReportId(), report.getUserId(), report.getText());
         return AbuseScore.newBuilder()
                 .setReportId(report.getReportId())
                 .setScore(r.score())
