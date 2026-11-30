@@ -29,6 +29,10 @@ public class ScoringEngine {
     }
 
     public ScoreResult score(String userId, String text) {
+        return score(null, userId, text);
+    }
+
+    public ScoreResult score(String reportId, String userId, String text) {
         String trimmed = text == null ? "" : text.trim();
         String normalized = normalize(trimmed);
         List<String> reasons = new ArrayList<>();
@@ -45,11 +49,13 @@ public class ScoringEngine {
         }
 
         if (userId != null && !userId.isBlank()) {
-            if (activity.sameTextCount(userId, textHash(trimmed)) > 0) {
+            String hash = textHash(trimmed);
+            ActivityLookup history = reportId == null ? activity : activity.observe(reportId, userId, hash);
+            if (history.sameTextCount(userId, hash) > 0) {
                 reasons.add(REASON_REPEATED);
                 score += config.repeatedWeight();
             }
-            if (activity.recentReportCount(userId) >= config.rateLimitPerHour()) {
+            if (history.recentReportCount(userId) >= config.rateLimitPerHour()) {
                 reasons.add(REASON_RATE);
                 score += config.rateWeight();
             }

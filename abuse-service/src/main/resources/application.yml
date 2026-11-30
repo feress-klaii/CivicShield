@@ -1,6 +1,21 @@
 spring:
   application:
     name: abuse-service
+  datasource:
+    url: ${ABUSE_DB_URL:jdbc:postgresql://localhost:5432/civicshield_abuse}
+    username: ${POSTGRES_USER:civicshield}
+    password: ${POSTGRES_PASSWORD:change_me}
+    hikari:
+      # Fail fast: callers only wait 2 s (gRPC deadline). Hikari's default is 30 s.
+      connection-timeout: 1000
+      validation-timeout: 500
+      data-source-properties:
+        socketTimeout: 1
+  jdbc:
+    template:
+      query-timeout: 1s
+  flyway:
+    enabled: true
 
 server:
   port: ${ABUSE_HTTP_PORT:8086}
@@ -21,5 +36,8 @@ security:
     secret: ${JWT_SECRET}
 
 abuse:
+  history:
+    # Older reports stop counting as repeated text.
+    repeat-window-hours: 24
   grpc:
     port: ${ABUSE_GRPC_PORT:9092}
