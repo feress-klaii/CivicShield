@@ -28,3 +28,15 @@ management:
 security:
   jwt:
     secret: ${JWT_SECRET}
+report:
+  abuse:
+    target: ${ABUSE_GRPC_TARGET:localhost:9092}
+  correlation:
+    target: ${CORRELATION_GRPC_TARGET:localhost:9090}
+  grpc:
+    deadline-ms: 2000
+    retry-wait-ms: 100
+
+logging:
+  pattern:
+    level: "%5p [corr=%X{correlationId:-none}]"
