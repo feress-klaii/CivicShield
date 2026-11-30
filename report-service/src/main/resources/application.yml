@@ -6,7 +6,7 @@ spring:
     name: report-service
 
   datasource:
-    url: ${REPORT_DB_URL:jdbc:postgresql://localhost:5432/report_db}
+    url: ${REPORT_DB_URL:jdbc:postgresql://localhost:5432/civicshield_reports}
     username: ${POSTGRES_USER:civicshield}
     password: ${POSTGRES_PASSWORD:change_me}
 
