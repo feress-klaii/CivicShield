@@ -120,6 +120,9 @@ paths:
         IncidentStatus are allowed. Anything else, including setting the same
         status, returns 409 with code INVALID_STATUS_TRANSITION. Every accepted
         change is added to the history. This never changes the work order state.
+        Exception: an OPEN incident whose work order is AWAITING_REVIEW can be
+        closed straight to CLOSED as spam. A note is then required (400 without
+        one). Any other OPEN to CLOSED request returns 409.
       parameters:
         - $ref: '#/components/parameters/IncidentId'
       requestBody:
@@ -194,6 +197,36 @@ paths:
           $ref: './error-model.yaml#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+  /api/v1/incidents/{id}/work-order/approve:
+    post:
+      summary: Approve a work order that is held for review
+      description: >
+        Roles OPERATOR and ADMIN. A report with abuseRiskLevel HIGH creates its
+        incident as usual, but no work order is attempted: workOrderState is
+        AWAITING_REVIEW. This call approves it. workOrderState becomes
+        PENDING_WORK_ORDER and the work order is sent to the legacy system
+        straight away. As with a retry, an outage answers 200 with the state
+        still PENDING_WORK_ORDER. Returns 409 with code WORK_ORDER_NOT_ALLOWED
+        when the incident is not awaiting review or is no longer OPEN or
+        IN_PROGRESS. POST work-order on a held incident also returns 409, so a
+        retry cannot bypass the review.
+      parameters:
+        - $ref: '#/components/parameters/IncidentId'
+      responses:
+        '200':
+          description: Incident after the attempt
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Incident'
+        '401':
+          $ref: './error-model.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: './error-model.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: './error-model.yaml#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
 components:
   securitySchemes:
     bearerAuth:
@@ -242,8 +275,9 @@ components:
       type: string
       description: >
         Whether the legacy municipal system accepted the work order. A new
-        incident starts as PENDING_WORK_ORDER.
-      enum: [PENDING_WORK_ORDER, CREATED]
+        incident starts as PENDING_WORK_ORDER, or as AWAITING_REVIEW when the
+        abuse risk is HIGH.
+      enum: [AWAITING_REVIEW, PENDING_WORK_ORDER, CREATED]
     CreateIncidentRequest:
       type: object
       required: [reportId, category, description, latitude, longitude]

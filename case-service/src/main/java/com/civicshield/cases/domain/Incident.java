@@ -83,7 +83,9 @@ public class Incident {
         i.status = IncidentStatus.OPEN;
         i.clusterId = clusterId;
         i.abuseRiskLevel = abuseRiskLevel == null ? AbuseRiskLevel.UNKNOWN : abuseRiskLevel;
-        i.workOrderState = WorkOrderState.PENDING_WORK_ORDER;
+        i.workOrderState = i.abuseRiskLevel == AbuseRiskLevel.HIGH
+                ? WorkOrderState.AWAITING_REVIEW
+                : WorkOrderState.PENDING_WORK_ORDER;
         i.workOrderAttempts = 0;
         i.createdAt = now;
         i.updatedAt = now;
@@ -118,6 +120,34 @@ public class Incident {
         this.lastWorkOrderAttemptAt = now;
         this.workOrderId = workOrderId;
         this.workOrderState = WorkOrderState.CREATED;
+        this.updatedAt = now;
+    }
+
+    /** True while a high abuse risk holds the work order until an operator decides. */
+    public boolean isAwaitingReview() {
+        return workOrderState == WorkOrderState.AWAITING_REVIEW;
+    }
+
+    /** An operator approves a held work order: it becomes a normal pending one, ready to be sent. */
+    public void approveWorkOrder(Instant now) {
+        boolean handled = status == IncidentStatus.OPEN || status == IncidentStatus.IN_PROGRESS;
+        if (!isAwaitingReview() || !handled) {
+            throw new WorkOrderNotAllowedException(status, workOrderState);
+        }
+        this.workOrderState = WorkOrderState.PENDING_WORK_ORDER;
+        this.updatedAt = now;
+    }
+
+    /** The only way to close straight from OPEN: an incident held for review is closed as suspected spam. */
+    public boolean canCloseAsSpam() {
+        return status == IncidentStatus.OPEN && isAwaitingReview();
+    }
+
+    public void closeAsSpam(Instant now) {
+        if (!canCloseAsSpam()) {
+            throw new InvalidStatusTransitionException(status, IncidentStatus.CLOSED);
+        }
+        this.status = IncidentStatus.CLOSED;
         this.updatedAt = now;
     }
 
