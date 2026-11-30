@@ -1,12 +1,12 @@
 package com.civicshield.report.entity;
 
+import java.time.Instant;
+import java.util.UUID;
+
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.Id;
 import jakarta.persistence.Table;
-
-import java.time.Instant;
-import java.util.UUID;
 
 @Entity
 @Table(name = "reports")
@@ -40,6 +40,12 @@ public class Report {
     @Column(name = "abuse_score")
     private Integer abuseScore;
 
+    @Column(name = "cluster_id")
+    private String clusterId;
+
+    @Column(name = "abuse_risk_level")
+    private String abuseRiskLevel;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
@@ -66,9 +72,13 @@ public class Report {
     public String getFlags() { return flags; }
     public UUID getDuplicateOfReportId() { return duplicateOfReportId; }
     public Integer getAbuseScore() { return abuseScore; }
+    public String getClusterId() { return clusterId; }
+    public String getAbuseRiskLevel() { return abuseRiskLevel; }
     public Instant getCreatedAt() { return createdAt; }
 
     public void setFlags(String flags) { this.flags = flags; }
     public void setDuplicateOfReportId(UUID id) { this.duplicateOfReportId = id; }
     public void setAbuseScore(Integer abuseScore) { this.abuseScore = abuseScore; }
+    public void setClusterId(String clusterId) { this.clusterId = clusterId; }
+    public void setAbuseRiskLevel(String abuseRiskLevel) { this.abuseRiskLevel = abuseRiskLevel; }
 }

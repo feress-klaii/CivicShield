@@ -50,7 +50,7 @@ public class SecurityConfig {
     private static void writeError(HttpServletRequest request, HttpServletResponse response,
                                    ObjectMapper mapper, int status, String code,
                                    String message) throws IOException {
-        String correlationId = request.getHeader("X-Correlation-Id");
+        String correlationId = com.civicshield.report.logging.CorrelationIdFilter.current(request);
         if (correlationId == null || correlationId.isBlank()) {
             correlationId = UUID.randomUUID().toString();
         }
