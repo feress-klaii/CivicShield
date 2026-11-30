@@ -12,6 +12,8 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
@@ -21,11 +23,15 @@ import com.civicshield.correlation.grpc.CorrelationServiceGrpc;
 import com.civicshield.correlation.grpc.DuplicateResult;
 import com.civicshield.correlation.grpc.NearbyRequest;
 import com.civicshield.correlation.grpc.ReportSummary;
+import com.civicshield.correlation.security.AuthInterceptor;
+import com.civicshield.correlation.security.TestTokens;
 
 import io.grpc.ManagedChannel;
 import io.grpc.ManagedChannelBuilder;
+import io.grpc.Metadata;
 import io.grpc.Status;
 import io.grpc.StatusRuntimeException;
+import io.grpc.stub.MetadataUtils;
 
 @SpringBootTest(properties = "grpc.server.port=0")
 @Testcontainers
@@ -34,6 +40,11 @@ class CorrelationServiceIntegrationTest {
     @Container
     @ServiceConnection
     static PostgreSQLContainer<?> postgres = new PostgreSQLContainer<>("postgres:16");
+
+    @DynamicPropertySource
+    static void jwtProperties(DynamicPropertyRegistry registry) {
+        registry.add("security.jwt.secret", () -> TestTokens.SECRET_B64);
+    }
 
     @Autowired
     GrpcServerLifecycle grpcServer;
@@ -49,7 +60,10 @@ class CorrelationServiceIntegrationTest {
         jdbc.update("DELETE FROM report_summaries");
         channel = ManagedChannelBuilder.forAddress("localhost", grpcServer.getPort())
                 .usePlaintext().build();
-        stub = CorrelationServiceGrpc.newBlockingStub(channel);
+        Metadata headers = new Metadata();
+        headers.put(AuthInterceptor.AUTHORIZATION, "Bearer " + TestTokens.serviceToken());
+        stub = CorrelationServiceGrpc.newBlockingStub(channel)
+                .withInterceptors(MetadataUtils.newAttachHeadersInterceptor(headers));
     }
 
     @AfterEach
@@ -108,6 +122,16 @@ class CorrelationServiceIntegrationTest {
         assertThatThrownBy(() -> stub.findDuplicates(tooLong))
                 .isInstanceOfSatisfying(StatusRuntimeException.class,
                         e -> assertThat(e.getStatus().getCode()).isEqualTo(Status.Code.INVALID_ARGUMENT));
+        assertThat(count()).isZero();
+    }
+
+    @Test
+    void callWithoutATokenIsRejectedByTheRunningServer() {
+        var noToken = CorrelationServiceGrpc.newBlockingStub(channel);
+
+        assertThatThrownBy(() -> noToken.findDuplicates(report("r1", "POTHOLE", "Big hole", 36.8, 10.18)))
+                .isInstanceOfSatisfying(StatusRuntimeException.class,
+                        e -> assertThat(e.getStatus().getCode()).isEqualTo(Status.Code.UNAUTHENTICATED));
         assertThat(count()).isZero();
     }
 
