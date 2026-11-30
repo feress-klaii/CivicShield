@@ -1,7 +1,6 @@
 package com.civicshield.report.service;
 
 import java.time.Instant;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -17,6 +16,8 @@ import org.springframework.data.domain.Sort;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 
+import com.civicshield.report.cases.IncidentDispatcher;
+import com.civicshield.report.cases.IncidentState;
 import com.civicshield.report.check.AbuseCheck;
 import com.civicshield.report.check.DuplicateCheck;
 import com.civicshield.report.dto.CreateReportRequest;
@@ -35,18 +36,21 @@ public class ReportService {
     private final AbuseCheck abuseCheck;
     private final DuplicateCheck duplicateCheck;
     private final ExecutorService executor;
+    private final IncidentDispatcher dispatcher;
 
     public ReportService(ReportRepository repository, AbuseCheck abuseCheck,
-                         DuplicateCheck duplicateCheck, ExecutorService checkExecutor) {
+                         DuplicateCheck duplicateCheck, ExecutorService checkExecutor,
+                         IncidentDispatcher dispatcher) {
         this.repository = repository;
         this.abuseCheck = abuseCheck;
         this.duplicateCheck = duplicateCheck;
         this.executor = checkExecutor;
+        this.dispatcher = dispatcher;
     }
 
     /**
      * Saves the report whatever happens downstream. A check that cannot answer in time
-     * never blocks the citizen: the report is saved with the flag UNCHECKED instead.
+     * never blocks the citizen: the report is saved as UNCHECKED and the retry job finishes it.
      */
     public Report create(AuthenticatedUser user, CreateReportRequest request, String correlationId) {
         UUID id = UUID.randomUUID();
@@ -64,28 +68,16 @@ public class ReportService {
 
         Report report = new Report(id, reporter, request.category(), description,
                 request.latitude(), request.longitude(), createdAt);
-        List<String> flags = new ArrayList<>();
-
-        duplicate.filter(DuplicateCheck.Result::duplicate).ifPresent(found -> {
-            flags.add("DUPLICATE");
-            report.setDuplicateOfReportId(parseUuid(found.duplicateOfReportId()));
-            report.setClusterId(blankToNull(found.clusterId()));
-        });
-        // A high abuse score never rejects the report: it only marks it for manual review.
-        abuse.ifPresent(result -> {
-            report.setAbuseScore(result.score());
-            report.setAbuseRiskLevel(result.riskLevel());
-            if (result.flagged()) {
-                flags.add("ABUSE_SUSPECTED");
-            }
-        });
-        if (abuse.isEmpty() || duplicate.isEmpty()) {
-            flags.add("UNCHECKED");
-        }
-        report.setFlags(String.join(",", flags));
+        ReportAnalysis.apply(report, abuse, duplicate, dispatcher.sendDuplicates());
 
         Report saved = repository.save(report);
-        log.info("Report {} saved with flags [{}]", saved.getId(), saved.getFlags());
+        log.info("Report {} saved with flags [{}], incident state {}",
+                saved.getId(), saved.getFlags(), saved.getIncidentState());
+
+        // The incident is only requested once the duplicate check has answered.
+        if (IncidentState.PENDING.equals(saved.getIncidentState())) {
+            saved = dispatcher.attempt(saved, correlationId);
+        }
         return saved;
     }
 
@@ -135,18 +127,6 @@ public class ReportService {
             log.warn("duplicate check failed unexpectedly for report {}: {}", id, error.getClass().getSimpleName());
             return Optional.empty();
         });
-    }
-
-    private static UUID parseUuid(String value) {
-        try {
-            return value == null || value.isBlank() ? null : UUID.fromString(value);
-        } catch (IllegalArgumentException e) {
-            return null;
-        }
-    }
-
-    private static String blankToNull(String value) {
-        return value == null || value.isBlank() ? null : value;
     }
 
     private static boolean isStaff(AuthenticatedUser user) {
