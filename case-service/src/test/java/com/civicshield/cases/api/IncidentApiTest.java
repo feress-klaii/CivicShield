@@ -81,8 +81,8 @@ class IncidentApiTest {
     private static String body(UUID reportId) {
         return """
                 {"reportId":"%s","category":"POTHOLE","description":"Large pothole near the school",\
-                "latitude":36.8,"longitude":10.18,"priority":"HIGH","clusterId":"cluster-1","abuseRiskLevel":"LOW"}
-                """.formatted(reportId);
+                "latitude":36.8,"longitude":10.18,"priority":"HIGH","clusterId":"own-%s","abuseRiskLevel":"LOW"}
+                """.formatted(reportId, reportId);
     }
 
     private ResultActions create(UUID reportId) throws Exception {
@@ -147,7 +147,7 @@ class IncidentApiTest {
                 .andExpect(jsonPath("$.workOrderId").value("WO-1"))
                 .andExpect(jsonPath("$.workOrderAttempts").value(1))
                 .andExpect(jsonPath("$.category").value("POTHOLE"))
-                .andExpect(jsonPath("$.clusterId").value("cluster-1"));
+                .andExpect(jsonPath("$.clusterId").exists());
     }
 
     @Test

@@ -22,7 +22,12 @@ paths:
       summary: Create an incident from a report (service to service)
       description: >
         Called by report-service. Requires a service token (role SERVICE).
-        Blocked at the gateway. Idempotent on reportId: sending the same
+        Blocked at the gateway. A report whose clusterId matches an OPEN or
+        IN_PROGRESS incident of the same category is attached to that incident:
+        the answer is 200, no new work order is attempted, the priority is not
+        changed, and the returned reportId is the first report's, not the one
+        sent. A matching RESOLVED or CLOSED incident is not reused. Idempotent
+        on reportId: sending the same
         reportId again returns the existing incident with status 200. The
         incident is always saved. The work order attempt happens afterwards,
         so workOrderState in the response is either CREATED or
