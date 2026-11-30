@@ -46,6 +46,15 @@ public class Report {
     @Column(name = "abuse_risk_level")
     private String abuseRiskLevel;
 
+    @Column(name = "incident_state", nullable = false)
+    private String incidentState = "AWAITING_CHECK";
+
+    @Column(name = "incident_attempts", nullable = false)
+    private int incidentAttempts;
+
+    @Column(name = "incident_last_attempt_at")
+    private Instant incidentLastAttemptAt;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
@@ -74,6 +83,9 @@ public class Report {
     public Integer getAbuseScore() { return abuseScore; }
     public String getClusterId() { return clusterId; }
     public String getAbuseRiskLevel() { return abuseRiskLevel; }
+    public String getIncidentState() { return incidentState; }
+    public int getIncidentAttempts() { return incidentAttempts; }
+    public Instant getIncidentLastAttemptAt() { return incidentLastAttemptAt; }
     public Instant getCreatedAt() { return createdAt; }
 
     public void setFlags(String flags) { this.flags = flags; }
@@ -81,4 +93,7 @@ public class Report {
     public void setAbuseScore(Integer abuseScore) { this.abuseScore = abuseScore; }
     public void setClusterId(String clusterId) { this.clusterId = clusterId; }
     public void setAbuseRiskLevel(String abuseRiskLevel) { this.abuseRiskLevel = abuseRiskLevel; }
+    public void setIncidentState(String incidentState) { this.incidentState = incidentState; }
+    public void setIncidentAttempts(int incidentAttempts) { this.incidentAttempts = incidentAttempts; }
+    public void setIncidentLastAttemptAt(Instant at) { this.incidentLastAttemptAt = at; }
 }
