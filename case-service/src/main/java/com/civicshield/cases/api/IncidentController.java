@@ -69,4 +69,10 @@ public class IncidentController {
     public IncidentResponse requestWorkOrder(@PathVariable UUID id) {
         return IncidentResponse.from(service.requestWorkOrder(id));
     }
+
+    @PostMapping("/incidents/{id}/work-order/approve")
+    public IncidentResponse approveWorkOrder(@PathVariable UUID id,
+                                             @AuthenticationPrincipal AuthenticatedPrincipal caller) {
+        return IncidentResponse.from(service.approveWorkOrder(id, caller.subject()));
+    }
 }

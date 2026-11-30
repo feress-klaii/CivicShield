@@ -5,6 +5,7 @@ import com.civicshield.cases.domain.Category;
 import com.civicshield.cases.domain.Incident;
 import com.civicshield.cases.domain.IncidentReport;
 import com.civicshield.cases.domain.IncidentStatus;
+import com.civicshield.cases.domain.InvalidStatusTransitionException;
 import com.civicshield.cases.domain.StatusChange;
 import com.civicshield.cases.domain.WorkOrderNotAllowedException;
 import com.civicshield.cases.domain.WorkOrderState;
@@ -101,11 +102,33 @@ public class IncidentService {
         return attemptWorkOrder(id);
     }
 
+    /** Operator decision on a held incident: approve the work order, then send it like any other. */
+    public Incident approveWorkOrder(UUID id, String approvedBy) {
+        tx.executeWithoutResult(status -> {
+            Incident i = incidents.findForUpdate(id).orElseThrow(() -> new IncidentNotFoundException(id));
+            i.approveWorkOrder(Instant.now());
+            incidents.save(i);
+        });
+        log.info("Work order for incident {} approved by {}", id, approvedBy);
+        return attemptWorkOrder(id);
+    }
+
     public Incident changeStatus(UUID id, IncidentStatus next, String note, String changedBy) {
         return tx.execute(status -> {
             Incident i = incidents.findForUpdate(id).orElseThrow(() -> new IncidentNotFoundException(id));
             IncidentStatus from = i.getStatus();
-            i.moveTo(next, Instant.now());
+            if (from == IncidentStatus.OPEN && next == IncidentStatus.CLOSED) {
+                // The only way to close straight from OPEN: a held, suspected spam incident.
+                if (!i.canCloseAsSpam()) {
+                    throw new InvalidStatusTransitionException(from, next);
+                }
+                if (note == null || note.isBlank()) {
+                    throw new BadRequestException("A note is required when closing an incident as spam");
+                }
+                i.closeAsSpam(Instant.now());
+            } else {
+                i.moveTo(next, Instant.now());
+            }
             history.save(StatusChange.of(id, from, next, changedBy, note, i.getUpdatedAt()));
             return incidents.save(i);
         });
