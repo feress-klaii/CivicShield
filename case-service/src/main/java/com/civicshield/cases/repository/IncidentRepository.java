@@ -1,9 +1,11 @@
 package com.civicshield.cases.repository;
 
+import com.civicshield.cases.domain.Category;
 import com.civicshield.cases.domain.Incident;
 import com.civicshield.cases.domain.IncidentStatus;
 import com.civicshield.cases.domain.WorkOrderState;
 import jakarta.persistence.LockModeType;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -16,6 +18,9 @@ import org.springframework.data.repository.query.Param;
 public interface IncidentRepository extends JpaRepository<Incident, UUID> {
 
     Optional<Incident> findByReportId(UUID reportId);
+
+    List<Incident> findByClusterIdAndCategoryAndStatusIn(String clusterId, Category category,
+                                                         Collection<IncidentStatus> statuses);
 
     List<Incident> findByStatus(IncidentStatus status, Pageable pageable);
 
