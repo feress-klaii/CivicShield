@@ -36,6 +36,13 @@ report:
   grpc:
     deadline-ms: 2000
     retry-wait-ms: 100
+  case:
+    base-url: ${CASE_SERVICE_URL:http://localhost:8083}
+  incident:
+    send-duplicates: false
+  retry:
+    interval-ms: 30000
+    initial-delay-ms: 15000
 
 logging:
   pattern:
