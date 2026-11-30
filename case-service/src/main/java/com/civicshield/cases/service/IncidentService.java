@@ -1,21 +1,28 @@
 package com.civicshield.cases.service;
 
 import com.civicshield.cases.api.CreateIncidentRequest;
+import com.civicshield.cases.domain.Category;
 import com.civicshield.cases.domain.Incident;
+import com.civicshield.cases.domain.IncidentReport;
 import com.civicshield.cases.domain.IncidentStatus;
 import com.civicshield.cases.domain.StatusChange;
 import com.civicshield.cases.domain.WorkOrderNotAllowedException;
 import com.civicshield.cases.domain.WorkOrderState;
 import com.civicshield.cases.error.BadRequestException;
 import com.civicshield.cases.error.IncidentNotFoundException;
+import com.civicshield.cases.repository.IncidentReportRepository;
 import com.civicshield.cases.repository.IncidentRepository;
 import com.civicshield.cases.repository.StatusChangeRepository;
 import com.civicshield.cases.workorder.WorkOrderGateway;
 import com.civicshield.cases.workorder.WorkOrderRequest;
 import com.civicshield.cases.workorder.WorkOrderResult;
 import java.time.Instant;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.EnumSet;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -24,6 +31,8 @@ import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.ResultSetExtractor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -33,46 +42,51 @@ public class IncidentService {
 
     private static final Logger log = LoggerFactory.getLogger(IncidentService.class);
 
+    /** A new report of the same cluster joins an incident only while the problem is still being handled. */
+    private static final Set<IncidentStatus> GROUPABLE = EnumSet.of(IncidentStatus.OPEN, IncidentStatus.IN_PROGRESS);
+
     private final IncidentRepository incidents;
+    private final IncidentReportRepository links;
     private final StatusChangeRepository history;
     private final WorkOrderGateway gateway;
+    private final JdbcTemplate jdbc;
     private final TransactionTemplate tx;
 
-    public IncidentService(IncidentRepository incidents, StatusChangeRepository history,
-                           WorkOrderGateway gateway, PlatformTransactionManager transactionManager) {
+    public IncidentService(IncidentRepository incidents, IncidentReportRepository links,
+                           StatusChangeRepository history, WorkOrderGateway gateway,
+                           JdbcTemplate jdbc, PlatformTransactionManager transactionManager) {
         this.incidents = incidents;
+        this.links = links;
         this.history = history;
         this.gateway = gateway;
+        this.jdbc = jdbc;
         this.tx = new TransactionTemplate(transactionManager);
     }
 
     /**
-     * Saves the incident first, then tries the work order outside any transaction, so a slow or
-     * failing legacy system never holds a database connection and never loses the incident.
+     * Saves or attaches the report first, then tries the work order outside any transaction, so a slow
+     * or failing legacy system never holds a database connection and never loses the incident.
+     * Only a brand new incident gets a work order attempt: an attached report never does.
      */
     public CreateResult createFromReport(CreateIncidentRequest r, String caller) {
-        Optional<Incident> existing = incidents.findByReportId(r.reportId());
-        if (existing.isPresent()) {
-            return new CreateResult(existing.get(), false);
+        Optional<Incident> known = findByAnyReportId(r.reportId());
+        if (known.isPresent()) {
+            return new CreateResult(known.get(), false);
         }
 
-        Incident saved;
+        Placement placement;
         try {
-            saved = tx.execute(status -> {
-                Incident i = Incident.create(r.reportId(), r.category(), r.description(),
-                        r.latitude(), r.longitude(), r.priority(), r.clusterId(),
-                        r.abuseRiskLevel(), Instant.now());
-                incidents.save(i);
-                history.save(StatusChange.of(i.getId(), null, IncidentStatus.OPEN, caller, null,
-                        i.getCreatedAt()));
-                return i;
-            });
+            placement = tx.execute(status -> place(r, caller));
         } catch (DataIntegrityViolationException e) {
             // Two requests for the same report arrived together: return the one that won.
-            return new CreateResult(incidents.findByReportId(r.reportId()).orElseThrow(() -> e), false);
+            return new CreateResult(findByAnyReportId(r.reportId()).orElseThrow(() -> e), false);
         }
 
-        Incident result = attemptWorkOrder(saved.getId());
+        if (!placement.created()) {
+            return new CreateResult(placement.incident(), false);
+        }
+
+        Incident result = attemptWorkOrder(placement.incident().getId());
         log.info("Incident created id={} reportId={} workOrderState={}",
                 result.getId(), result.getReportId(), result.getWorkOrderState());
         return new CreateResult(result, true);
@@ -121,6 +135,76 @@ public class IncidentService {
             return incidents.findByWorkOrderState(state, pageable);
         }
         return incidents.findAll(pageable).getContent();
+    }
+
+    private record Placement(Incident incident, boolean created) {
+    }
+
+    /** Runs inside one transaction. The cluster lock serializes related reports that arrive together. */
+    private Placement place(CreateIncidentRequest r, String caller) {
+        String cluster = blankToNull(r.clusterId());
+        if (cluster != null) {
+            lockCluster(cluster);
+        }
+
+        // Look again now that the lock is held: another request may have just handled this report.
+        Optional<Incident> known = findByAnyReportId(r.reportId());
+        if (known.isPresent()) {
+            return new Placement(known.get(), false);
+        }
+
+        if (cluster != null) {
+            Optional<Incident> target = findGroupTarget(cluster, r.category());
+            if (target.isPresent()) {
+                Incident existing = target.get();
+                links.save(IncidentReport.link(r.reportId(), existing.getId(), Instant.now()));
+                log.info("Report {} attached to incident {} (cluster {})",
+                        r.reportId(), existing.getId(), cluster);
+                return new Placement(existing, false);
+            }
+        }
+
+        Incident i = Incident.create(r.reportId(), r.category(), r.description(),
+                r.latitude(), r.longitude(), r.priority(), cluster,
+                r.abuseRiskLevel(), Instant.now());
+        incidents.save(i);
+        history.save(StatusChange.of(i.getId(), null, IncidentStatus.OPEN, caller, null, i.getCreatedAt()));
+        return new Placement(i, true);
+    }
+
+    private Optional<Incident> findByAnyReportId(UUID reportId) {
+        Optional<Incident> own = incidents.findByReportId(reportId);
+        if (own.isPresent()) {
+            return own;
+        }
+        return links.findById(reportId).flatMap(link -> incidents.findById(link.getIncidentId()));
+    }
+
+    /** The oldest open incident of the same category that belongs to the cluster, if any. */
+    private Optional<Incident> findGroupTarget(String clusterId, Category category) {
+        List<Incident> candidates = new ArrayList<>();
+        parseUuid(clusterId).flatMap(incidents::findByReportId).ifPresent(candidates::add);
+        candidates.addAll(incidents.findByClusterIdAndCategoryAndStatusIn(clusterId, category, GROUPABLE));
+        return candidates.stream()
+                .filter(i -> i.getCategory() == category && GROUPABLE.contains(i.getStatus()))
+                .min(Comparator.comparing(Incident::getCreatedAt));
+    }
+
+    /** Transaction scoped PostgreSQL advisory lock: released automatically at commit or rollback. */
+    private void lockCluster(String clusterId) {
+        jdbc.query("select pg_advisory_xact_lock(hashtext(?))", (ResultSetExtractor<Void>) rs -> null, clusterId);
+    }
+
+    private static Optional<UUID> parseUuid(String value) {
+        try {
+            return Optional.of(UUID.fromString(value));
+        } catch (IllegalArgumentException e) {
+            return Optional.empty();
+        }
+    }
+
+    private static String blankToNull(String value) {
+        return value == null || value.isBlank() ? null : value.trim();
     }
 
     private Incident attemptWorkOrder(UUID id) {
