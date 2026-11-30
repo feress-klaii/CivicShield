@@ -28,3 +28,7 @@ management:
 logging:
   pattern:
     level: "%5p [corr=%X{correlationId:-none}]"
+security:
+  jwt:
+    # Base64, at least 32 bytes once decoded. Same value as user-service. No default on purpose.
+    secret: ${JWT_SECRET}

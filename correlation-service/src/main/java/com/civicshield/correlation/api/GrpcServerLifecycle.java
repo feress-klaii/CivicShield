@@ -9,8 +9,12 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.SmartLifecycle;
 import org.springframework.stereotype.Component;
 
+import com.civicshield.correlation.security.AuthInterceptor;
+import com.civicshield.correlation.security.CorrelationIdInterceptor;
+
 import io.grpc.Server;
 import io.grpc.ServerBuilder;
+import io.grpc.ServerInterceptors;
 
 /** Starts the gRPC server after the database is ready and stops it cleanly on shutdown. */
 @Component
@@ -19,18 +23,28 @@ public class GrpcServerLifecycle implements SmartLifecycle {
     private static final Logger log = LoggerFactory.getLogger(GrpcServerLifecycle.class);
 
     private final CorrelationGrpcService service;
+    private final AuthInterceptor auth;
+    private final CorrelationIdInterceptor correlation;
     private final int port;
     private Server server;
 
-    public GrpcServerLifecycle(CorrelationGrpcService service, @Value("${grpc.server.port}") int port) {
+    public GrpcServerLifecycle(CorrelationGrpcService service,
+                               AuthInterceptor auth,
+                               CorrelationIdInterceptor correlation,
+                               @Value("${grpc.server.port}") int port) {
         this.service = service;
+        this.auth = auth;
+        this.correlation = correlation;
         this.port = port;
     }
 
     @Override
     public synchronized void start() {
         try {
-            server = ServerBuilder.forPort(port).addService(service).build().start();
+            // The last interceptor in the list runs first: correlation id, then auth.
+            server = ServerBuilder.forPort(port)
+                    .addService(ServerInterceptors.intercept(service, auth, correlation))
+                    .build().start();
             log.info("gRPC server listening on port {}", server.getPort());
         } catch (IOException e) {
             throw new IllegalStateException("Cannot start the gRPC server on port " + port, e);
