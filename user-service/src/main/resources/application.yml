@@ -8,6 +8,12 @@ spring:
   jackson:
     default-property-inclusion: non_null
 
+  flyway:
+    enabled: true
+    # A database created by Hibernate before Flyway is adopted as version 1; an empty one runs V1.
+    baseline-on-migrate: true
+    baseline-version: 1
+
   datasource:
     url: ${USER_DB_URL:jdbc:postgresql://localhost:5432/civicshield_users}
     username: ${POSTGRES_USER:civicshield}
@@ -15,7 +21,7 @@ spring:
 
   jpa:
     hibernate:
-      ddl-auto: update
+      ddl-auto: validate
     open-in-view: false
     properties:
       hibernate:
