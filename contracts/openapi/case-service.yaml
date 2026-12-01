@@ -41,6 +41,12 @@ paths:
       responses:
         '201':
           description: Incident created
+          headers:
+            Location:
+              description: URL of the new incident
+              schema:
+                type: string
+                example: /api/v1/incidents/3f2b8c1e-5a4d-4e0b-9c1a-7d6e5f4a3b2c
           content:
             application/json:
               schema:
