@@ -49,11 +49,13 @@ Some services add an optional `details` list. Messages never contain submitted v
 
 | HTTP | Codes in use |
 | --- | --- |
-| 400 | `VALIDATION_ERROR`, `MALFORMED_REQUEST` |
-| 401 | `UNAUTHENTICATED` |
-| 403 | `FORBIDDEN` |
-| 404 | `NOT_FOUND` |
-| 409 | `INVALID_STATUS_TRANSITION`, `WORK_ORDER_NOT_ALLOWED` (case-service) |
+| 400 | `VALIDATION_ERROR`, `MALFORMED_REQUEST`, `INVALID_PARAMETER` (user-service) |
+| 401 | `UNAUTHENTICATED`, `INVALID_CREDENTIALS` (user-service login) |
+| 403 | `FORBIDDEN`, `SELF_ROLE_CHANGE_NOT_ALLOWED` (user-service) |
+| 404 | `NOT_FOUND`, `USER_NOT_FOUND` (user-service) |
+| 409 | `INVALID_STATUS_TRANSITION`, `WORK_ORDER_NOT_ALLOWED` (case-service); `EMAIL_ALREADY_EXISTS`, `DATA_CONFLICT`, `LAST_ADMINISTRATOR` (user-service) |
+| 405 | `METHOD_NOT_ALLOWED` |
+| 415 | `UNSUPPORTED_MEDIA_TYPE` |
 
 - gRPC uses status codes: `INVALID_ARGUMENT`, `UNAUTHENTICATED`, `PERMISSION_DENIED`, `UNAVAILABLE` (a dependency is down, a retry is allowed) and `INTERNAL`.
 - SOAP uses the typed `WorkOrderFault` with codes `INVALID_REQUEST`, `NOT_FOUND`, `SERVICE_UNAVAILABLE` and `INTERNAL_ERROR`.
@@ -71,7 +73,7 @@ Some services add an optional `details` list. Messages never contain submitted v
 - Ids are UUIDs. Dates are ISO 8601 in UTC.
 - Latitude is between -90 and 90, longitude between -180 and 180. A description has 1 to 1000 characters.
 - Creating returns 201 with a `Location` header. Reading returns 200. A repeated idempotent create returns 200 with the existing resource.
-- Lists are plain JSON arrays, newest first. Query parameters: `page` (default 0) and `size` (default 20, from 1 to 100). Anything else is a 400.
+- Lists are plain JSON arrays, newest first. The exceptions are the history of an incident and the reports linked to it, which are oldest first. Query parameters: `page` (default 0) and `size` (default 20, from 1 to 100). Anything else is a 400.
 
 ## Shared values
 
@@ -80,13 +82,13 @@ Some services add an optional `details` list. Messages never contain submitted v
 - **Abuse risk level:** `NONE`, `LOW`, `MEDIUM`, `HIGH`, `UNKNOWN` (abuse-service did not answer).
 - **Report flags:** `DUPLICATE`, `ABUSE_SUSPECTED`, `UNCHECKED` (a check could not answer).
 - **Incident status:** `OPEN`, `IN_PROGRESS`, `RESOLVED`, `CLOSED`. This is separate from the work order state.
-- **Work order state:** `PENDING_WORK_ORDER`, `CREATED`.
+- **Work order state:** `PENDING_WORK_ORDER`, `CREATED`, `AWAITING_REVIEW`. A HIGH abuse risk holds the work order (`AWAITING_REVIEW`, no work order id) until an operator approves it with `POST /api/v1/incidents/{id}/work-order/approve`. Holding is a success, not an error: do not retry it. A retry of the work order returns 409 while it is held, and a held `OPEN` incident can go straight to `CLOSED` with a note.
 
 ## Resilience
 
 - gRPC deadline 2 s. At most 2 retries, and only on `UNAVAILABLE`.
 - report-service to case-service: 1 s connect timeout, 3 s read timeout.
-- case-service to the legacy system (SOAP): 1 s connect timeout, 2 s read timeout, with a circuit breaker.
+- case-service to the legacy system (SOAP): 1 s connect timeout, 2 s read timeout, with a circuit breaker: sliding window of 10 calls, at least 5 calls before it can open, 50% failure rate, open for 10 s, then 2 trial calls. Only unavailability counts as a failure (outage, timeout, `SERVICE_UNAVAILABLE`); `INVALID_REQUEST` and `NOT_FOUND` do not.
 - A failing dependency never loses data:
   - correlation or abuse down: the report is saved with `UNCHECKED` and a background job re-checks it.
   - case-service down: the report is kept and a background job retries.
