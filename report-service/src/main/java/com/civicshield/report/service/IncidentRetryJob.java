@@ -20,7 +20,8 @@ import com.civicshield.report.repository.ReportRepository;
 
 /**
  * Finishes what a request could not: re-runs missing checks, sends held duplicates once
- * the switch is on, and retries incidents case-service did not accept yet.
+ * the switch is on, retries incidents case-service did not accept yet, and fills in the
+ * abuse score of reports that were saved while abuse-service was down.
  * It assumes one running instance of report-service.
  */
 @Component
@@ -31,6 +32,7 @@ public class IncidentRetryJob {
 
     // A report that is only a few seconds old is still being handled by its own request.
     private static final Duration GRACE = Duration.ofSeconds(10);
+    private static final Duration ABUSE_BACKFILL_WINDOW = Duration.ofHours(24);
 
     private final ReportRepository repository;
     private final AbuseCheck abuseCheck;
@@ -56,6 +58,7 @@ public class IncidentRetryJob {
             recheckUnanalysed();
             releaseHeldDuplicates();
             retryPending();
+            backfillAbuse();
         } catch (RuntimeException e) {
             log.error("Incident retry job failed: {}", e.getClass().getSimpleName());
         }
@@ -104,10 +107,44 @@ public class IncidentRetryJob {
         }
     }
 
+    /**
+     * Reports saved while abuse-service was down have no score. Their incident was already sent
+     * with risk UNKNOWN and keeps it, but the report itself gets its score and flags afterwards.
+     * Reports still waiting for the duplicate check are handled by recheckUnanalysed.
+     */
+    private void backfillAbuse() {
+        Instant since = Instant.now().minus(ABUSE_BACKFILL_WINDOW);
+        for (Report report : repository
+                .findTop20ByAbuseScoreIsNullAndIncidentStateNotAndCreatedAtAfterOrderByCreatedAtAsc(
+                        IncidentState.AWAITING_CHECK, since)) {
+            if (!abuseDue(report)) {
+                continue;
+            }
+            report.setAbuseAttempts(report.getAbuseAttempts() + 1);
+            report.setAbuseLastAttemptAt(Instant.now());
+            Optional<AbuseCheck.Result> abuse = abuseCheck.score(report.getId().toString(),
+                    report.getUserId(), report.getDescription(), UUID.randomUUID().toString());
+            ReportAnalysis.apply(report, abuse, Optional.empty(), dispatcher.sendDuplicates());
+            repository.save(report);
+            log.info("Abuse back-fill for report {}: {}", report.getId(),
+                    abuse.isPresent() ? "scored" : "still unavailable");
+        }
+    }
+
     /** Backoff: 15 s, then 30 s, 60 s and so on, never more than 10 minutes between attempts. */
     private static boolean due(Report report) {
         int attempts = report.getIncidentAttempts();
         Instant last = report.getIncidentLastAttemptAt();
+        if (attempts == 0 || last == null) {
+            return report.getCreatedAt().plus(GRACE).isBefore(Instant.now());
+        }
+        long seconds = Math.min(600, 15L << Math.min(attempts - 1, 6));
+        return last.plusSeconds(seconds).isBefore(Instant.now());
+    }
+
+    private static boolean abuseDue(Report report) {
+        int attempts = report.getAbuseAttempts();
+        Instant last = report.getAbuseLastAttemptAt();
         if (attempts == 0 || last == null) {
             return report.getCreatedAt().plus(GRACE).isBefore(Instant.now());
         }
