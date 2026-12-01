@@ -1,5 +1,6 @@
 package com.civicshield.cases.api;
 
+import static org.hamcrest.Matchers.startsWith;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -7,6 +8,7 @@ import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -142,6 +144,7 @@ class IncidentApiTest {
         when(gateway.create(any())).thenReturn(WorkOrderResult.success("WO-1"));
         create(UUID.randomUUID())
                 .andExpect(status().isCreated())
+                .andExpect(header().string("Location", startsWith("/api/v1/incidents/")))
                 .andExpect(jsonPath("$.status").value("OPEN"))
                 .andExpect(jsonPath("$.workOrderState").value("CREATED"))
                 .andExpect(jsonPath("$.workOrderId").value("WO-1"))

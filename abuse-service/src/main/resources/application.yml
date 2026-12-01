@@ -28,7 +28,7 @@ management:
 
 logging:
   pattern:
-    level: "%5p [%X{correlationId:-}]"
+    level: "%5p [corr=%X{correlationId:-none}]"
 
 security:
   jwt:
