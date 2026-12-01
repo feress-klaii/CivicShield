@@ -6,7 +6,7 @@ Short rules every service follows. If a service differs, the OpenAPI, proto or W
 
 | Service | Protocol | Port | Database |
 | --- | --- | --- | --- |
-| api-gateway (planned) | REST | 8080 | none |
+| api-gateway | REST | 8080 | none |
 | user-service | REST | 8081 | civicshield_users |
 | report-service | REST | 8082 | civicshield_reports |
 | case-service | REST | 8083 | civicshield_cases |
@@ -106,3 +106,13 @@ Log ids and states only. Never log descriptions, coordinates, tokens or secrets.
 - Contracts live in `contracts/` and are versioned with git tags (`contracts-v1`, `contracts-v2`).
 - A change to a contract goes through a pull request approved by both of us, with a new tag.
 - No real secrets in the repository. Copy `.env.example` to `.env`, which is ignored by git.
+## Gateway (api-gateway, port 8080)
+
+- One entry point for browsers and the React app. Routes: `/api/v1/auth/**` and `/api/v1/users/**` to user-service, `/api/v1/reports/**` to report-service, `/api/v1/incidents/**` to case-service.
+- Public without a token: `POST /api/v1/auth/register` and `POST /api/v1/auth/login`. Everything else needs a valid user token (roles CITIZEN, OPERATOR, ADMIN). A service token is refused with 403.
+- `/api/v1/internal/**` is never exposed: the gateway answers 404.
+- The gateway validates the token and forwards it unchanged. The services check it again.
+- The gateway creates `X-Correlation-Id` when it is missing or not a UUID, forwards it and echoes it in the response.
+- Rate limit per client address in a fixed one-minute window: 10 requests for login and register, 120 for everything else. Over the limit: 429 `TOO_MANY_REQUESTS` with a `Retry-After` header.
+- Gateway errors use the shared body: 503 `SERVICE_UNAVAILABLE` (service not reachable), 504 `GATEWAY_TIMEOUT` (no answer within 10 s), 502 `BAD_GATEWAY`, 404 `NOT_FOUND`.
+- CORS allows the origins in `GATEWAY_ALLOWED_ORIGINS` (default `http://localhost:5173` and `http://localhost:3000`) and exposes `X-Correlation-Id` and `Location`.
