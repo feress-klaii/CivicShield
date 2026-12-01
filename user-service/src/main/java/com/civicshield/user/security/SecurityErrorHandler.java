@@ -16,7 +16,6 @@ import org.springframework.stereotype.Component;
 
 import java.io.IOException;
 import java.time.Instant;
-import java.util.UUID;
 
 @Component
 public class SecurityErrorHandler
@@ -38,7 +37,7 @@ public class SecurityErrorHandler
                 request,
                 response,
                 HttpServletResponse.SC_UNAUTHORIZED,
-                "UNAUTHORIZED",
+                "UNAUTHENTICATED",
                 "Authentication is required to access this resource."
         );
     }
@@ -65,11 +64,7 @@ public class SecurityErrorHandler
             String code,
             String message) throws IOException {
 
-        String correlationId = request.getHeader("X-Correlation-Id");
-
-        if (correlationId == null || correlationId.isBlank()) {
-            correlationId = UUID.randomUUID().toString();
-        }
+        String correlationId = CorrelationIdFilter.current(request);
 
         ErrorResponse error = new ErrorResponse(
                 code,

@@ -7,6 +7,7 @@ import com.civicshield.user.dto.UserResponse;
 import com.civicshield.user.entity.Role;
 import com.civicshield.user.entity.User;
 import com.civicshield.user.repository.UserRepository;
+import com.civicshield.user.security.CorrelationIdFilter;
 import com.civicshield.user.security.JwtAuthenticationFilter;
 import com.civicshield.user.security.SecurityErrorHandler;
 import com.civicshield.user.service.AuthService;
@@ -31,10 +32,14 @@ import org.springframework.test.web.servlet.MockMvc;
 import java.util.Optional;
 import java.util.UUID;
 
+import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.not;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -43,7 +48,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @Import({
         SecurityConfig.class,
         JwtAuthenticationFilter.class,
-        SecurityErrorHandler.class
+        SecurityErrorHandler.class,
+        CorrelationIdFilter.class
 })
 class UserControllerIntegrationTest {
 
@@ -131,9 +137,44 @@ class UserControllerIntegrationTest {
     void profileWithoutTokenReturnsUnauthorized() throws Exception {
         mockMvc.perform(get("/api/v1/users/me"))
                 .andExpect(status().isUnauthorized())
-                .andExpect(jsonPath("$.code").value("UNAUTHORIZED"))
+                .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"))
                 .andExpect(jsonPath("$.correlationId").exists())
                 .andExpect(jsonPath("$.timestamp").exists());
+    }
+
+    @Test
+    void aValidCorrelationIdIsEchoedOnce() throws Exception {
+        String id = UUID.randomUUID().toString();
+
+        mockMvc.perform(get("/api/v1/users/me").header("X-Correlation-Id", id))
+                .andExpect(header().stringValues("X-Correlation-Id", id))
+                .andExpect(jsonPath("$.correlationId").value(id));
+    }
+
+    @Test
+    void anErrorFromTheExceptionHandlerAlsoSendsTheHeaderOnce() throws Exception {
+        String id = UUID.randomUUID().toString();
+
+        mockMvc.perform(post("/api/v1/auth/register")
+                        .header("X-Correlation-Id", id)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("not json"))
+                .andExpect(status().isBadRequest())
+                .andExpect(header().stringValues("X-Correlation-Id", id))
+                .andExpect(jsonPath("$.correlationId").value(id));
+    }
+
+    @Test
+    void aCorrelationIdThatIsNotAUuidIsReplaced() throws Exception {
+        mockMvc.perform(get("/api/v1/users/me").header("X-Correlation-Id", "not-a-uuid"))
+                .andExpect(header().string("X-Correlation-Id", not("not-a-uuid")))
+                .andExpect(jsonPath("$.correlationId").value(not("not-a-uuid")));
+    }
+
+    @Test
+    void nullFieldsAreLeftOutOfErrorBodies() throws Exception {
+        mockMvc.perform(get("/api/v1/users/me"))
+                .andExpect(content().string(not(containsString("\"details\""))));
     }
 
     @Test
@@ -203,7 +244,7 @@ class UserControllerIntegrationTest {
         mockMvc.perform(get("/api/v1/users/me")
                         .header("Authorization", "Bearer invalid-token"))
                 .andExpect(status().isUnauthorized())
-                .andExpect(jsonPath("$.code").value("UNAUTHORIZED"))
+                .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"))
                 .andExpect(jsonPath("$.correlationId").exists());
     }
 
@@ -214,7 +255,7 @@ class UserControllerIntegrationTest {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content("{\"role\":\"OPERATOR\"}"))
                 .andExpect(status().isUnauthorized())
-                .andExpect(jsonPath("$.code").value("UNAUTHORIZED"));
+                .andExpect(jsonPath("$.code").value("UNAUTHENTICATED"));
     }
 
     @Test

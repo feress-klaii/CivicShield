@@ -1,9 +1,12 @@
-﻿server:
+server:
   port: 8081
 
 spring:
   application:
     name: user-service
+
+  jackson:
+    default-property-inclusion: non_null
 
   datasource:
     url: ${USER_DB_URL:jdbc:postgresql://localhost:5432/civicshield_users}
@@ -17,6 +20,16 @@ spring:
     properties:
       hibernate:
         format_sql: true
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+
+logging:
+  pattern:
+    level: "%5p [corr=%X{correlationId:-none}]"
 
 security:
   jwt:
