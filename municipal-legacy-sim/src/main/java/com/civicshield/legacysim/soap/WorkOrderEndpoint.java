@@ -90,8 +90,8 @@ public class WorkOrderEndpoint {
 
     // Messages never repeat the submitted values.
     private void validate(CreateWorkOrderRequest request) {
-        if (request.getCaseId() == null || request.getCaseId().isBlank()) {
-            throw invalid("caseId must not be blank");
+        if (request.getCaseId() == null || request.getCaseId().isBlank() || request.getCaseId().trim().length() > 100) {
+            throw invalid("caseId must be 1 to 100 characters");
         }
         if (request.getCategory() == null) {
             throw invalid("category is missing or not an allowed value");
