@@ -90,7 +90,8 @@ Some services add an optional `details` list. Messages never contain submitted v
 - report-service to case-service: 1 s connect timeout, 3 s read timeout.
 - case-service to the legacy system (SOAP): 1 s connect timeout, 2 s read timeout, with a circuit breaker: sliding window of 10 calls, at least 5 calls before it can open, 50% failure rate, open for 10 s, then 2 trial calls. Only unavailability counts as a failure (outage, timeout, `SERVICE_UNAVAILABLE`); `INVALID_REQUEST` and `NOT_FOUND` do not.
 - A failing dependency never loses data:
-  - correlation or abuse down: the report is saved with `UNCHECKED` and a background job re-checks it.
+  - correlation down: the report is saved with `UNCHECKED`, no incident is created yet, and a background job re-runs the check and then sends the incident.
+  - abuse down: the report is saved with `UNCHECKED` and the incident is sent right away with `abuseRiskLevel` `UNKNOWN` (never held). The background job fills in the abuse score of the report later, for up to 24 hours. The incident keeps `UNKNOWN`, because case-service has no endpoint to update it.
   - case-service down: the report is kept and a background job retries.
   - SOAP down: the incident stays `OPEN` with work order state `PENDING_WORK_ORDER`.
 - Operations that can be repeated are idempotent: incident creation on `reportId`, duplicate check on `report_id`, work order creation on `caseId`.
