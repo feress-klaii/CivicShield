@@ -166,9 +166,10 @@ public class IncidentService {
     /** Runs inside one transaction. The cluster lock serializes related reports that arrive together. */
     private Placement place(CreateIncidentRequest r, String caller) {
         String cluster = blankToNull(r.clusterId());
-        if (cluster != null) {
-            lockCluster(cluster);
-        }
+        // The first report of a group has no cluster id yet. A group's cluster id is its first
+        // report's id, so using that id here gives both cases the same lock and the same search.
+        String groupKey = cluster != null ? cluster : r.reportId().toString();
+        lockCluster(groupKey);
 
         // Look again now that the lock is held: another request may have just handled this report.
         Optional<Incident> known = findByAnyReportId(r.reportId());
@@ -176,15 +177,13 @@ public class IncidentService {
             return new Placement(known.get(), false);
         }
 
-        if (cluster != null) {
-            Optional<Incident> target = findGroupTarget(cluster, r.category());
-            if (target.isPresent()) {
-                Incident existing = target.get();
-                links.save(IncidentReport.link(r.reportId(), existing.getId(), Instant.now()));
-                log.info("Report {} attached to incident {} (cluster {})",
-                        r.reportId(), existing.getId(), cluster);
-                return new Placement(existing, false);
-            }
+        Optional<Incident> target = findGroupTarget(groupKey, r.category());
+        if (target.isPresent()) {
+            Incident existing = target.get();
+            links.save(IncidentReport.link(r.reportId(), existing.getId(), Instant.now()));
+            log.info("Report {} attached to incident {} (cluster {})",
+                    r.reportId(), existing.getId(), groupKey);
+            return new Placement(existing, false);
         }
 
         Incident i = Incident.create(r.reportId(), r.category(), r.description(),

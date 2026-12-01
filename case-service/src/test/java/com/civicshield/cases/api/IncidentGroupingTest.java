@@ -210,6 +210,18 @@ class IncidentGroupingTest {
     }
 
     @Test
+    void theFirstReportArrivingAfterItsDuplicateJoinsTheSameIncident() throws Exception {
+        UUID firstReport = UUID.randomUUID();
+        MvcResult duplicate = createIncident(UUID.randomUUID(), "POTHOLE", firstReport.toString(), "MEDIUM");
+        MvcResult late = createIncident(firstReport, "POTHOLE", null, "MEDIUM");
+
+        assertEquals(201, httpStatus(duplicate));
+        assertEquals(200, httpStatus(late));
+        assertEquals(json(duplicate).get("id").asText(), json(late).get("id").asText());
+        verify(gateway, times(1)).create(any());
+    }
+
+    @Test
     void relatedReportsArrivingTogetherCreateOneIncident() throws Exception {
         String cluster = "shared-" + UUID.randomUUID();
         int callers = 6;
