@@ -2,6 +2,7 @@ package com.civicshield.user.exception;
 
 import com.civicshield.user.dto.ErrorDetail;
 import com.civicshield.user.dto.ErrorResponse;
+import com.civicshield.user.security.CorrelationIdFilter;
 import com.civicshield.user.exception.UserNotFoundException;
 import com.civicshield.user.exception.SelfRoleChangeException;
 import com.civicshield.user.exception.LastAdministratorException;
@@ -23,7 +24,6 @@ import org.springframework.web.servlet.resource.NoResourceFoundException;
 
 import java.time.Instant;
 import java.util.List;
-import java.util.UUID;
 
 @RestControllerAdvice
 public class GlobalExceptionHandler {
@@ -44,11 +44,7 @@ public class GlobalExceptionHandler {
             HttpServletRequest request,
             List<ErrorDetail> details) {
 
-        String correlationId = request.getHeader("X-Correlation-Id");
-
-        if (correlationId == null || correlationId.isBlank()) {
-            correlationId = UUID.randomUUID().toString();
-        }
+        String correlationId = CorrelationIdFilter.current(request);
 
         ErrorResponse body = new ErrorResponse(
                 code,
@@ -59,7 +55,6 @@ public class GlobalExceptionHandler {
         );
 
         return ResponseEntity.status(status)
-                .header("X-Correlation-Id", correlationId)
                 .body(body);
     }
 
@@ -246,7 +241,7 @@ public class GlobalExceptionHandler {
 
         return buildResponse(
                 HttpStatus.INTERNAL_SERVER_ERROR,
-                "INTERNAL_SERVER_ERROR",
+                "INTERNAL_ERROR",
                 "An unexpected error occurred.",
                 request
         );
