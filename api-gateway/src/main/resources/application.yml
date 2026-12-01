@@ -1,0 +1,50 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: api-gateway
+  cloud:
+    gateway:
+      httpclient:
+        connect-timeout: 1000
+        response-timeout: 10s
+      globalcors:
+        add-to-simple-url-handler-mapping: true
+        cors-configurations:
+          '[/**]':
+            allowedOrigins: ${GATEWAY_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:3000}
+            allowedMethods: GET,POST,PATCH,PUT,DELETE,OPTIONS
+            allowedHeaders: Authorization,Content-Type,X-Correlation-Id
+            exposedHeaders: X-Correlation-Id,Location
+            maxAge: 3600
+      routes:
+        - id: user-service
+          uri: ${USER_SERVICE_URL:http://localhost:8081}
+          predicates:
+            - Path=/api/v1/auth/**,/api/v1/users,/api/v1/users/**
+        - id: report-service
+          uri: ${REPORT_SERVICE_URL:http://localhost:8082}
+          predicates:
+            - Path=/api/v1/reports,/api/v1/reports/**
+        - id: case-service
+          uri: ${CASE_SERVICE_URL:http://localhost:8083}
+          predicates:
+            - Path=/api/v1/incidents,/api/v1/incidents/**
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+
+security:
+  jwt:
+    # Base64, at least 32 bytes once decoded. Same value as user-service. No default on purpose.
+    secret: ${JWT_SECRET}
+
+gateway:
+  rate-limit:
+    window-seconds: 60
+    general: 120
+    auth: 10
