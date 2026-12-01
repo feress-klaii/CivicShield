@@ -1,0 +1,276 @@
+openapi: 3.0.3
+info:
+  title: CivicShield user-service
+  version: 1.0.0
+  description: >
+    Accounts, login and roles. Registration always creates a CITIZEN. Login
+    returns a short-lived JWT (HS256, 15 minutes by default) with the claims
+    sub (user id), email and role. Only an ADMIN can change a role, never their
+    own, and the last ADMIN cannot be demoted. Every role change is written to
+    an audit table. Emails are trimmed and lower-cased before they are stored
+    or compared. A wrong email, a wrong password and a disabled account all
+    give the same INVALID_CREDENTIALS answer, so the API does not reveal which
+    accounts exist. Called through the gateway, login and register are limited
+    to 10 requests per minute per client address.
+servers:
+  - url: http://localhost:8081
+security:
+  - bearerAuth: []
+paths:
+  /api/v1/auth/register:
+    post:
+      summary: Create a citizen account
+      description: >
+        Public. The new account always has the role CITIZEN. Operators and
+        administrators are created by an ADMIN changing a role. The response
+        has no Location header because there is no endpoint to read a user by
+        id yet.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+      responses:
+        '201':
+          description: Account created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '409':
+          description: An account with this email already exists. Code EMAIL_ALREADY_EXISTS.
+          content:
+            application/json:
+              schema:
+                $ref: './error-model.yaml#/components/schemas/ErrorResponse'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '429':
+          $ref: './error-model.yaml#/components/responses/TooManyRequests'
+  /api/v1/auth/login:
+    post:
+      summary: Log in and get a token
+      description: Public. The token goes in the header Authorization Bearer.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Login succeeded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '400':
+          $ref: '#/components/responses/ValidationFailed'
+        '401':
+          description: >
+            Unknown email, wrong password or disabled account. Code
+            INVALID_CREDENTIALS.
+          content:
+            application/json:
+              schema:
+                $ref: './error-model.yaml#/components/schemas/ErrorResponse'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '429':
+          $ref: './error-model.yaml#/components/responses/TooManyRequests'
+  /api/v1/users/me:
+    get:
+      summary: Get the signed-in user
+      description: Any valid user token (CITIZEN, OPERATOR or ADMIN).
+      responses:
+        '200':
+          description: The user behind the token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '401':
+          $ref: './error-model.yaml#/components/responses/Unauthorized'
+  /api/v1/users/{userId}/role:
+    patch:
+      summary: Change the role of a user
+      description: >
+        ADMIN only. An ADMIN cannot change their own role (400
+        SELF_ROLE_CHANGE_NOT_ALLOWED) and the last ADMIN cannot be demoted
+        (409 LAST_ADMINISTRATOR). The change is recorded in the audit table
+        with the acting ADMIN, the target, the old role and the new role.
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RoleUpdateRequest'
+      responses:
+        '200':
+          description: The user with the new role
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '400':
+          description: >
+            Invalid body or id (VALIDATION_ERROR, MALFORMED_REQUEST,
+            INVALID_PARAMETER), or the ADMIN targeted themselves
+            (SELF_ROLE_CHANGE_NOT_ALLOWED).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorWithDetails'
+        '401':
+          $ref: './error-model.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: './error-model.yaml#/components/responses/Forbidden'
+        '404':
+          description: No user with this id. Code USER_NOT_FOUND.
+          content:
+            application/json:
+              schema:
+                $ref: './error-model.yaml#/components/schemas/ErrorResponse'
+        '409':
+          description: The last ADMIN cannot be demoted. Code LAST_ADMINISTRATOR.
+          content:
+            application/json:
+              schema:
+                $ref: './error-model.yaml#/components/schemas/ErrorResponse'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: User token issued by POST /api/v1/auth/login.
+  responses:
+    ValidationFailed:
+      description: >
+        Invalid request. Code VALIDATION_ERROR with a details list (field and
+        message, never the submitted value), or MALFORMED_REQUEST when the body
+        is not valid JSON.
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/ErrorWithDetails'
+    UnsupportedMediaType:
+      description: The body is not JSON. Code UNSUPPORTED_MEDIA_TYPE.
+      content:
+        application/json:
+          schema:
+            $ref: './error-model.yaml#/components/schemas/ErrorResponse'
+  schemas:
+    Role:
+      type: string
+      enum: [CITIZEN, OPERATOR, ADMIN]
+    RegisterRequest:
+      type: object
+      required: [email, password, firstName, lastName]
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 255
+          example: amel@example.com
+        password:
+          type: string
+          format: password
+          minLength: 8
+          maxLength: 72
+        firstName:
+          type: string
+          maxLength: 100
+          example: Amel
+        lastName:
+          type: string
+          maxLength: 100
+          example: Trabelsi
+    LoginRequest:
+      type: object
+      required: [email, password]
+      properties:
+        email:
+          type: string
+          format: email
+          maxLength: 255
+          example: amel@example.com
+        password:
+          type: string
+          format: password
+          maxLength: 72
+    RoleUpdateRequest:
+      type: object
+      required: [role]
+      properties:
+        role:
+          $ref: '#/components/schemas/Role'
+    User:
+      type: object
+      required: [id, email, firstName, lastName, role, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        firstName:
+          type: string
+        lastName:
+          type: string
+        role:
+          $ref: '#/components/schemas/Role'
+        createdAt:
+          type: string
+          format: date-time
+    AuthResponse:
+      type: object
+      required: [accessToken, tokenType, userId, email, role]
+      properties:
+        accessToken:
+          type: string
+          description: JWT to send as Authorization Bearer.
+        tokenType:
+          type: string
+          example: Bearer
+        userId:
+          type: string
+          format: uuid
+        email:
+          type: string
+          format: email
+        role:
+          $ref: '#/components/schemas/Role'
+    ErrorDetail:
+      type: object
+      required: [field, message]
+      properties:
+        field:
+          type: string
+          example: password
+        message:
+          type: string
+          example: size must be between 8 and 72
+    ErrorWithDetails:
+      description: The shared error body plus an optional list of field errors.
+      allOf:
+        - $ref: './error-model.yaml#/components/schemas/ErrorResponse'
+        - type: object
+          properties:
+            details:
+              type: array
+              items:
+                $ref: '#/components/schemas/ErrorDetail'
