@@ -10,6 +10,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -53,8 +54,17 @@ class IncidentRetryJobTest {
         when(repository.findTop20ByIncidentStateOrderByCreatedAtAsc(state)).thenReturn(List.of(reports));
     }
 
+    private void storedWithoutAbuse(Report... reports) {
+        when(repository.findTop20ByAbuseScoreIsNullAndIncidentStateNotAndCreatedAtAfterOrderByCreatedAtAsc(
+                eq(IncidentState.AWAITING_CHECK), any(Instant.class))).thenReturn(List.of(reports));
+    }
+
     private static AbuseCheck cleanAbuse() {
         return (id, reporter, text, corr) -> Optional.of(new AbuseCheck.Result(5, false, "NONE", false));
+    }
+
+    private static AbuseCheck abuseDown() {
+        return (id, reporter, text, corr) -> Optional.empty();
     }
 
     private static DuplicateCheck notDuplicate() {
@@ -122,5 +132,50 @@ class IncidentRetryJobTest {
         job(cleanAbuse(), notDuplicate(), true).runOnce();
         assertThat(report.getIncidentState()).isEqualTo(IncidentState.CREATED);
         assertThat(sent).hasSize(1);
+    }
+
+    @Test
+    void abuseServiceRecoveringFillsTheScoreAndClearsUnchecked() {
+        Report report = report(IncidentState.CREATED, 1, Instant.now().minusSeconds(60));
+        storedWithoutAbuse(report);
+
+        job((id, reporter, text, corr) -> Optional.of(new AbuseCheck.Result(80, true, "HIGH", true)),
+                notDuplicate(), false).runOnce();
+
+        assertThat(report.getAbuseScore()).isEqualTo(80);
+        assertThat(report.getAbuseRiskLevel()).isEqualTo("HIGH");
+        assertThat(report.getFlags()).isEqualTo("ABUSE_SUSPECTED");
+        assertThat(report.getAbuseAttempts()).isEqualTo(1);
+        // The incident was sent earlier and is not sent again.
+        assertThat(report.getIncidentState()).isEqualTo(IncidentState.CREATED);
+        assertThat(sent).isEmpty();
+    }
+
+    @Test
+    void abuseServiceStillDownKeepsTheReportUncheckedAndBacksOff() {
+        Report report = report(IncidentState.CREATED, 1, Instant.now().minusSeconds(60));
+        storedWithoutAbuse(report);
+        IncidentRetryJob job = job(abuseDown(), notDuplicate(), false);
+
+        job.runOnce();
+        job.runOnce();
+
+        assertThat(report.getAbuseScore()).isNull();
+        assertThat(report.getFlags()).isEqualTo("UNCHECKED");
+        // The second run happened inside the backoff, so it did not try again.
+        assertThat(report.getAbuseAttempts()).isEqualTo(1);
+    }
+
+    @Test
+    void duplicateFlagSurvivesTheBackfill() {
+        Report report = report(IncidentState.HELD_DUPLICATE, 0, null);
+        report.setFlags("DUPLICATE,UNCHECKED");
+        storedWithoutAbuse(report);
+
+        job(cleanAbuse(), notDuplicate(), false).runOnce();
+
+        assertThat(report.getFlags()).isEqualTo("DUPLICATE");
+        assertThat(report.getAbuseScore()).isEqualTo(5);
+        assertThat(report.getIncidentState()).isEqualTo(IncidentState.HELD_DUPLICATE);
     }
 }
