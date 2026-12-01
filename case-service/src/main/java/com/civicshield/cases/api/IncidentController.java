@@ -6,9 +6,9 @@ import com.civicshield.cases.security.AuthenticatedPrincipal;
 import com.civicshield.cases.service.CreateResult;
 import com.civicshield.cases.service.IncidentService;
 import jakarta.validation.Valid;
+import java.net.URI;
 import java.util.List;
 import java.util.UUID;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -34,8 +34,11 @@ public class IncidentController {
     public ResponseEntity<IncidentResponse> create(@Valid @RequestBody CreateIncidentRequest request,
                                                    @AuthenticationPrincipal AuthenticatedPrincipal caller) {
         CreateResult result = service.createFromReport(request, caller.subject());
-        return ResponseEntity.status(result.created() ? HttpStatus.CREATED : HttpStatus.OK)
-                .body(IncidentResponse.from(result.incident()));
+        // A new incident gets a Location header. A repeat of the same report returns the existing one with 200.
+        ResponseEntity.BodyBuilder response = result.created()
+                ? ResponseEntity.created(URI.create("/api/v1/incidents/" + result.incident().getId()))
+                : ResponseEntity.ok();
+        return response.body(IncidentResponse.from(result.incident()));
     }
 
     @GetMapping("/incidents")
