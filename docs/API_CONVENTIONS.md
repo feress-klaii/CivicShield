@@ -49,13 +49,14 @@ Some services add an optional `details` list. Messages never contain submitted v
 
 | HTTP | Codes in use |
 | --- | --- |
-| 400 | `VALIDATION_ERROR`, `MALFORMED_REQUEST`, `INVALID_PARAMETER` (user-service) |
+| 400 | `VALIDATION_ERROR`, `MALFORMED_REQUEST`; `INVALID_PARAMETER`, `SELF_ROLE_CHANGE_NOT_ALLOWED` (user-service) |
 | 401 | `UNAUTHENTICATED`, `INVALID_CREDENTIALS` (user-service login) |
-| 403 | `FORBIDDEN`, `SELF_ROLE_CHANGE_NOT_ALLOWED` (user-service) |
+| 403 | `FORBIDDEN` |
 | 404 | `NOT_FOUND`, `USER_NOT_FOUND` (user-service) |
 | 409 | `INVALID_STATUS_TRANSITION`, `WORK_ORDER_NOT_ALLOWED` (case-service); `EMAIL_ALREADY_EXISTS`, `DATA_CONFLICT`, `LAST_ADMINISTRATOR` (user-service) |
 | 405 | `METHOD_NOT_ALLOWED` |
 | 415 | `UNSUPPORTED_MEDIA_TYPE` |
+| 500 | `INTERNAL_ERROR` |
 
 - gRPC uses status codes: `INVALID_ARGUMENT`, `UNAUTHENTICATED`, `PERMISSION_DENIED`, `UNAVAILABLE` (a dependency is down, a retry is allowed) and `INTERNAL`.
 - SOAP uses the typed `WorkOrderFault` with codes `INVALID_REQUEST`, `NOT_FOUND`, `SERVICE_UNAVAILABLE` and `INTERNAL_ERROR`.
