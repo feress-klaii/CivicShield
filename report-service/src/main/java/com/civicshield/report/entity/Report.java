@@ -55,6 +55,12 @@ public class Report {
     @Column(name = "incident_last_attempt_at")
     private Instant incidentLastAttemptAt;
 
+    @Column(name = "abuse_attempts", nullable = false)
+    private int abuseAttempts;
+
+    @Column(name = "abuse_last_attempt_at")
+    private Instant abuseLastAttemptAt;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
@@ -86,6 +92,8 @@ public class Report {
     public String getIncidentState() { return incidentState; }
     public int getIncidentAttempts() { return incidentAttempts; }
     public Instant getIncidentLastAttemptAt() { return incidentLastAttemptAt; }
+    public int getAbuseAttempts() { return abuseAttempts; }
+    public Instant getAbuseLastAttemptAt() { return abuseLastAttemptAt; }
     public Instant getCreatedAt() { return createdAt; }
 
     public void setFlags(String flags) { this.flags = flags; }
@@ -96,4 +104,6 @@ public class Report {
     public void setIncidentState(String incidentState) { this.incidentState = incidentState; }
     public void setIncidentAttempts(int incidentAttempts) { this.incidentAttempts = incidentAttempts; }
     public void setIncidentLastAttemptAt(Instant at) { this.incidentLastAttemptAt = at; }
+    public void setAbuseAttempts(int abuseAttempts) { this.abuseAttempts = abuseAttempts; }
+    public void setAbuseLastAttemptAt(Instant at) { this.abuseLastAttemptAt = at; }
 }
