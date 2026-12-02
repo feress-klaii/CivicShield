@@ -2,6 +2,7 @@ package com.civicshield.cases.security;
 
 import com.civicshield.cases.error.ErrorResponse;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import jakarta.servlet.DispatcherType;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
@@ -27,6 +28,9 @@ public class SecurityConfig {
                 .csrf(csrf -> csrf.disable())
                 .sessionManagement(s -> s.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .authorizeHttpRequests(auth -> auth
+                        // The SSE response finishes on an async dispatch, where the JWT filter does not run.
+                        // The first request was already authorised, so the dispatch that ends it is let through.
+                        .dispatcherTypeMatchers(DispatcherType.ASYNC).permitAll()
                         .requestMatchers("/actuator/health").permitAll()
                         .requestMatchers("/api/v1/internal/**").hasRole("SERVICE")
                         .requestMatchers("/api/v1/incidents/**").hasAnyRole("OPERATOR", "ADMIN")
