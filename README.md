@@ -1,5 +1,9 @@
 # CivicShield
 
+<p align="center">
+  <img src="docs/civicshield-logo.png" alt="CivicShield logo" width="900">
+</p>
+
 CivicShield is a distributed municipal incident reporting and case management platform built with Spring Boot and a React Native mobile application.
 
 It supports citizen report submission, staff incident management, abuse-risk scoring, duplicate detection, nearby-report grouping, JWT authentication, and integration with a simulated legacy municipal work-order system.
