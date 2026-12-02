@@ -11,7 +11,7 @@ Short rules every service follows. If a service differs, the OpenAPI, proto or W
 | report-service | REST | 8082 | civicshield_reports |
 | case-service | REST | 8083 | civicshield_cases |
 | correlation-service | gRPC 9090, health 8084 | | civicshield_correlation |
-| municipal-legacy-sim | SOAP `/ws` on 8085 | | in memory |
+| municipal-legacy-sim | SOAP `/ws` on 8085 | | H2 file database on a volume |
 | abuse-service | gRPC 9092, health 8086 | | civicshield_abuse |
 
 Each service owns its database. No service reads another service's tables.
