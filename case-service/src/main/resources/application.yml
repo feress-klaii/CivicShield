@@ -36,6 +36,12 @@ security:
     # Base64, at least 32 bytes once decoded. Same value as user-service. No default on purpose.
     secret: ${JWT_SECRET}
 
+correlation:
+  grpc:
+    target: ${CORRELATION_GRPC_TARGET:localhost:9090}
+    # Covers the whole stream, not one message.
+    deadline-ms: 5000
+
 workorder:
   soap:
     url: ${WORKORDER_SOAP_URL:http://localhost:8085/ws}
