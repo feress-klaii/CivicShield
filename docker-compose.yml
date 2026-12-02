@@ -1,0 +1,141 @@
+name: civicshield
+
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: postgres
+      POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5433}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./docker/postgres/init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d postgres"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 10s
+
+  municipal-legacy-sim:
+    image: civicshield/municipal-legacy-sim:latest
+    build:
+      context: .
+      dockerfile: municipal-legacy-sim/Dockerfile
+    ports:
+      - "127.0.0.1:${SIMULATOR_PORT:-8085}:8085"
+    volumes:
+      - municipal_legacy_data:/data
+
+  user-service:
+    image: civicshield/user-service:latest
+    build:
+      context: .
+      dockerfile: user-service/Dockerfile
+    environment:
+      USER_DB_URL: jdbc:postgresql://postgres:5432/civicshield_users
+      POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+      JWT_EXPIRATION_MINUTES: ${JWT_EXPIRATION_MINUTES:-15}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  correlation-service:
+    image: civicshield/correlation-service:latest
+    build:
+      context: .
+      dockerfile: correlation-service/Dockerfile
+    environment:
+      CORRELATION_DB_URL: jdbc:postgresql://postgres:5432/civicshield_correlation
+      POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  abuse-service:
+    image: civicshield/abuse-service:latest
+    build:
+      context: .
+      dockerfile: abuse-service/Dockerfile
+    environment:
+      ABUSE_DB_URL: jdbc:postgresql://postgres:5432/civicshield_abuse
+      POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  case-service:
+    image: civicshield/case-service:latest
+    build:
+      context: .
+      dockerfile: case-service/Dockerfile
+    environment:
+      CASE_DB_URL: jdbc:postgresql://postgres:5432/civicshield_cases
+      POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      CORRELATION_GRPC_TARGET: correlation-service:9090
+      WORKORDER_SOAP_URL: http://municipal-legacy-sim:8085/ws
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      correlation-service:
+        condition: service_started
+      municipal-legacy-sim:
+        condition: service_started
+
+  report-service:
+    image: civicshield/report-service:latest
+    build:
+      context: .
+      dockerfile: report-service/Dockerfile
+    environment:
+      REPORT_DB_URL: jdbc:postgresql://postgres:5432/civicshield_reports
+      POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      ABUSE_GRPC_TARGET: abuse-service:9092
+      CORRELATION_GRPC_TARGET: correlation-service:9090
+      CASE_SERVICE_URL: http://case-service:8083
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+    depends_on:
+      postgres:
+        condition: service_healthy
+      abuse-service:
+        condition: service_started
+      correlation-service:
+        condition: service_started
+      case-service:
+        condition: service_started
+
+  api-gateway:
+    image: civicshield/api-gateway:latest
+    build:
+      context: .
+      dockerfile: api-gateway/Dockerfile
+    environment:
+      USER_SERVICE_URL: http://user-service:8081
+      REPORT_SERVICE_URL: http://report-service:8082
+      CASE_SERVICE_URL: http://case-service:8083
+      GATEWAY_ALLOWED_ORIGINS: ${GATEWAY_ALLOWED_ORIGINS:-http://localhost:8081}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET in .env}
+    ports:
+      - "127.0.0.1:${GATEWAY_PORT:-8084}:8080"
+    depends_on:
+      user-service:
+        condition: service_started
+      report-service:
+        condition: service_started
+      case-service:
+        condition: service_started
+
+volumes:
+  postgres_data:
+  municipal_legacy_data:
