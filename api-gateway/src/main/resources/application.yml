@@ -13,7 +13,7 @@ spring:
         add-to-simple-url-handler-mapping: true
         cors-configurations:
           '[/**]':
-            allowedOrigins: ${GATEWAY_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:3000}
+            allowedOrigins: ${GATEWAY_ALLOWED_ORIGINS:http://localhost:5173,http://localhost:3000,http://localhost:8081}
             allowedMethods: GET,POST,PATCH,PUT,DELETE,OPTIONS
             allowedHeaders: Authorization,Content-Type,X-Correlation-Id
             exposedHeaders: X-Correlation-Id,Location
