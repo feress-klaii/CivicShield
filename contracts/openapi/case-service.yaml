@@ -1,7 +1,7 @@
 openapi: 3.0.3
 info:
   title: CivicShield case-service
-  version: 1.1.0
+  version: 1.2.0
   description: >
     Incidents (cases) created from analysed reports, their status workflow
     and their history. The incident status and the work order state are two
@@ -233,6 +233,54 @@ paths:
           $ref: './error-model.yaml#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+  /api/v1/incidents/{id}/nearby-reports:
+    get:
+      summary: Stream the reports stored near an incident (Server-Sent Events)
+      description: >
+        OPERATOR or ADMIN. case-service reads the gRPC server stream
+        StreamNearbyReports of correlation-service and relays it to the browser,
+        because a browser cannot call gRPC. The answer is text/event-stream with
+        three kinds of event. Event "report" has one report near the incident
+        (reportId, category, latitude, longitude, createdAt), never its
+        description. The incident's own first report is left out. Event "done"
+        ends the stream and carries the count. If the stream breaks after the
+        answer has started, event "error" is sent instead of "done" with a code
+        (SERVICE_UNAVAILABLE, TIMEOUT, TOO_MANY_STREAMS or INTERNAL_ERROR), a
+        generic message and the correlationId, because the status 200 has
+        already been sent. The whole stream has a 5 second deadline. At most 4
+        streams run at once and 8 wait. Problems found before the stream
+        starts (token, role, unknown incident, parameters) are normal JSON
+        errors. A browser EventSource cannot send an Authorization header, so
+        the page must read the stream with fetch.
+      parameters:
+        - $ref: '#/components/parameters/IncidentId'
+        - name: radiusMeters
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 5000, default: 100 }
+        - name: maxResults
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 500, default: 50 }
+      responses:
+        '200':
+          description: The event stream
+          content:
+            text/event-stream:
+              schema:
+                type: string
+              example: |
+                event:report
+                data:{"reportId":"4d1c0b5e-2f1a-4e57-9a41-0c7f7e2c9a10","category":"POTHOLE","latitude":36.8001,"longitude":10.1801,"createdAt":"2026-11-28T10:00:00Z"}
+
+                event:done
+                data:{"count":1}
+        '400':
+          $ref: './error-model.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: './error-model.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: './error-model.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: './error-model.yaml#/components/responses/NotFound'
 components:
   securitySchemes:
     bearerAuth:
