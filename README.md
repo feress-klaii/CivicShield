@@ -19,12 +19,39 @@ It supports citizen report submission, staff incident management, abuse-risk sco
 - Correlation IDs and service-level authentication
 - React Native mobile interface
 
-## Architecture
+## System Architecture
 
-The project is organized as a set of independent Spring Boot services:
+```mermaid
+flowchart LR
+    Citizen[Citizen] --> Mobile[React Native Mobile App]
+    Staff[Municipal Staff] --> Mobile
+
+    Mobile --> Gateway[API Gateway]
+
+    Gateway --> User[User Service]
+    Gateway --> Report[Report Service]
+    Gateway --> Case[Case Service]
+
+    Report -->|REST| Case
+    Report -->|gRPC| Abuse[Abuse Service]
+    Report -->|gRPC| Correlation[Correlation Service]
+
+    Case -->|gRPC| Correlation
+    Case -->|SOAP| Legacy[Municipal Legacy Simulator]
+
+    User --> UserDB[(User PostgreSQL)]
+    Report --> ReportDB[(Report PostgreSQL)]
+    Case --> CaseDB[(Case PostgreSQL)]
+    Abuse --> AbuseDB[(Abuse PostgreSQL)]
+    Correlation --> CorrelationDB[(Correlation PostgreSQL)]
+    Legacy --> LegacyDB[(Legacy PostgreSQL)]
+```
+
+## Services
 
 | Component | Responsibility |
 |---|---|
+| `mobile` | React Native citizen and municipal staff interface |
 | `api-gateway` | Authentication, routing, rate limiting, and gateway error handling |
 | `user-service` | Registration, login, JWT management, users, and roles |
 | `report-service` | Citizen incident reports and report analysis |
@@ -32,17 +59,219 @@ The project is organized as a set of independent Spring Boot services:
 | `abuse-service` | Abuse-risk scoring and activity analysis |
 | `correlation-service` | Duplicate detection and report correlation |
 | `municipal-legacy-sim` | Simulated legacy SOAP work-order system |
-| `mobile` | React Native and Expo client |
-| `contracts` | OpenAPI, gRPC Protocol Buffer, WSDL, and XSD contracts |
 
-Communication uses:
+## Report Submission Flow
 
-- REST for public APIs and inter-service requests
-- gRPC for abuse and correlation checks
-- SOAP/XML for legacy work-order integration
-- PostgreSQL for persistent storage
-- JWT and service tokens for authentication
-- Correlation IDs for distributed request tracing
+```mermaid
+sequenceDiagram
+    actor Citizen
+    participant Mobile
+    participant Gateway as API Gateway
+    participant Report as Report Service
+    participant Abuse as Abuse Service
+    participant Correlation as Correlation Service
+    participant Case as Case Service
+    participant Legacy as Legacy SOAP System
+
+    Citizen->>Mobile: Submit incident report
+    Mobile->>Gateway: POST /reports
+    Gateway->>Report: Forward authenticated request
+    Report->>Abuse: gRPC abuse-risk check
+    Abuse-->>Report: Risk result
+    Report->>Correlation: gRPC duplicate check
+    Correlation-->>Report: Correlation result
+    Report->>Case: Create or associate incident
+    Case-->>Report: Incident details
+    Report-->>Gateway: Report response
+    Gateway-->>Mobile: Created report
+    Mobile-->>Citizen: Confirmation
+```
+
+## Work-Order Flow
+
+```mermaid
+sequenceDiagram
+    participant Staff
+    participant Gateway as API Gateway
+    participant Case as Case Service
+    participant SOAP as Legacy SOAP Client
+    participant Legacy as Legacy Municipal System
+    participant DB as Case Database
+
+    Staff->>Gateway: Change incident status
+    Gateway->>Case: Forward request
+    Case->>DB: Validate status workflow
+    Case->>SOAP: Create work-order request
+    SOAP->>Legacy: SOAP/XML request
+    Legacy-->>SOAP: Work-order response
+    SOAP-->>Case: Accepted or rejected
+    Case->>DB: Persist status and work-order state
+    Case-->>Gateway: Status change result
+    Gateway-->>Staff: Updated incident
+```
+
+## Database Model
+
+```mermaid
+erDiagram
+    USER {
+        UUID id PK
+        string email UK
+        string password_hash
+        string role
+    }
+
+    REPORT {
+        UUID id PK
+        UUID user_id FK
+        UUID incident_id FK
+        string category
+        string description
+        decimal latitude
+        decimal longitude
+    }
+
+    INCIDENT {
+        UUID id PK
+        string category
+        string status
+        string priority
+        decimal latitude
+        decimal longitude
+    }
+
+    STATUS_CHANGE {
+        UUID id PK
+        UUID incident_id FK
+        string previous_status
+        string new_status
+        timestamp changed_at
+    }
+
+    WORK_ORDER {
+        UUID id PK
+        UUID incident_id FK
+        string external_reference
+        string state
+    }
+
+    REPORT_SUMMARY {
+        UUID id PK
+        UUID report_id
+        string text_hash
+        decimal latitude
+        decimal longitude
+    }
+
+    ACTIVITY {
+        UUID id PK
+        UUID user_id
+        string activity_type
+        timestamp occurred_at
+    }
+
+    USER ||--o{ REPORT : submits
+    USER ||--o{ ACTIVITY : generates
+    INCIDENT ||--o{ REPORT : contains
+    INCIDENT ||--o{ STATUS_CHANGE : has
+    INCIDENT ||--o{ WORK_ORDER : creates
+    REPORT ||--o| REPORT_SUMMARY : summarized_as
+```
+
+## Communication Architecture
+
+```mermaid
+flowchart TB
+    subgraph Public["Public Interfaces"]
+        MobileApp[React Native Mobile App]
+        OpenAPI[OpenAPI/REST]
+    end
+
+    subgraph GatewayLayer["Gateway Layer"]
+        Gateway[API Gateway]
+    end
+
+    subgraph Core["Core Spring Boot Services"]
+        User[User Service]
+        Report[Report Service]
+        Case[Case Service]
+    end
+
+    subgraph Analysis["Analysis Services"]
+        Abuse[Abuse Service gRPC]
+        Correlation[Correlation Service gRPC]
+    end
+
+    subgraph Legacy["Legacy Integration"]
+        SOAP[SOAP Client]
+        Legacy[Municipal Legacy Simulator]
+    end
+
+    subgraph Storage["PostgreSQL Databases"]
+        UserDB[(user_db)]
+        ReportDB[(report_db)]
+        CaseDB[(case_db)]
+        AbuseDB[(abuse_db)]
+        CorrelationDB[(correlation_db)]
+        LegacyDB[(legacy_db)]
+    end
+
+    MobileApp --> Gateway
+    OpenAPI --> Gateway
+
+    Gateway --> User
+    Gateway --> Report
+    Gateway --> Case
+
+    Report --> Abuse
+    Report --> Correlation
+    Case --> Correlation
+    Case --> SOAP
+    SOAP --> Legacy
+
+    User --> UserDB
+    Report --> ReportDB
+    Case --> CaseDB
+    Abuse --> AbuseDB
+    Correlation --> CorrelationDB
+    Legacy --> LegacyDB
+```
+
+## Deployment Architecture
+
+```mermaid
+flowchart LR
+    subgraph Docker["Docker Compose Network"]
+        Postgres[(PostgreSQL)]
+
+        GatewayContainer[api-gateway]
+        UserContainer[user-service]
+        ReportContainer[report-service]
+        CaseContainer[case-service]
+        AbuseContainer[abuse-service]
+        CorrelationContainer[correlation-service]
+        LegacyContainer[municipal-legacy-sim]
+
+        GatewayContainer --> UserContainer
+        GatewayContainer --> ReportContainer
+        GatewayContainer --> CaseContainer
+
+        ReportContainer --> AbuseContainer
+        ReportContainer --> CorrelationContainer
+        ReportContainer --> CaseContainer
+        CaseContainer --> CorrelationContainer
+        CaseContainer --> LegacyContainer
+
+        UserContainer --> Postgres
+        ReportContainer --> Postgres
+        CaseContainer --> Postgres
+        AbuseContainer --> Postgres
+        CorrelationContainer --> Postgres
+        LegacyContainer --> Postgres
+    end
+
+    MobileContainer[Mobile Application] --> GatewayContainer
+```
 
 ## Technology Stack
 
@@ -87,26 +316,24 @@ CivicShield/
 
 ## Prerequisites
 
-Install the following:
+Install:
 
 - Docker and Docker Compose
 - Java 21 or newer
 - Maven 3.9 or newer
 - Node.js 18 or newer
 - npm
-- PostgreSQL only if running outside Docker
+- PostgreSQL only when running outside Docker
 
 ## Quick Start
 
 ### 1. Configure environment variables
 
-Copy the example environment file:
-
 ```bash
 cp .env.example .env
 ```
 
-Review `.env` and replace the example values with secure credentials before running the services.
+Replace the example values in `.env` with secure credentials before deployment.
 
 ### 2. Start the system
 
@@ -114,33 +341,33 @@ Review `.env` and replace the example values with secure credentials before runn
 docker compose up --build
 ```
 
-Stop the system with:
+Stop the system:
 
 ```bash
 docker compose down
 ```
 
-To remove PostgreSQL volumes too:
+Remove PostgreSQL volumes:
 
 ```bash
 docker compose down -v
 ```
 
-## Docker Services
+## Docker Commands
 
-Use Docker Compose to inspect running containers:
+Inspect containers:
 
 ```bash
 docker compose ps
 ```
 
-View logs:
+Follow all logs:
 
 ```bash
 docker compose logs -f
 ```
 
-View logs for one service:
+Follow one service:
 
 ```bash
 docker compose logs -f api-gateway
@@ -155,7 +382,7 @@ cp .env.example .env
 npm start
 ```
 
-You can then launch the application using Expo Go, an emulator, or a web browser.
+The application can then be launched through Expo Go, an emulator, or a web browser.
 
 ## Building the Backend
 
@@ -165,7 +392,7 @@ Build the complete Maven project:
 mvn clean package
 ```
 
-Run tests:
+Run all tests:
 
 ```bash
 mvn test
@@ -178,11 +405,11 @@ cd report-service
 mvn spring-boot:run
 ```
 
-Replace `report-service` with the desired service directory.
+Replace `report-service` with another service directory when needed.
 
 ## API Contracts
 
-Interface contracts are available in the `contracts` directory:
+Interface contracts are in `contracts`:
 
 - OpenAPI specifications: `contracts/openapi`
 - gRPC protocols: `contracts/grpc`
@@ -195,7 +422,7 @@ API conventions are documented in [`docs/API_CONVENTIONS.md`](docs/API_CONVENTIO
 PostgreSQL databases are initialized through:
 
 - `docker/postgres/init/01-create-databases.sql`
-- Flyway migration files in each service's `src/main/resources/db/migration` directory
+- Flyway migration files under each service's `src/main/resources/db/migration` directory
 
 Each service owns its database schema and migrations.
 
@@ -210,15 +437,15 @@ CivicShield uses:
 - Role-based access checks
 - Gateway rate limiting
 - Correlation IDs across HTTP and gRPC requests
-- Secure environment-based configuration
+- Environment-based configuration
 
 Never commit real passwords, private keys, JWT secrets, or production tokens.
 
 ## Testing
 
-Each Spring Boot service contains unit and integration tests under `src/test`.
+Backend tests are located under each service's `src/test` directory.
 
-Run all backend tests with:
+Run all backend tests:
 
 ```bash
 mvn test
@@ -244,36 +471,36 @@ docker compose up --build
 
 Verify that:
 
-- PostgreSQL container is running
+- PostgreSQL is running
 - Database names and credentials match `.env`
 - Service environment variables are configured correctly
 - Flyway migrations completed successfully
 
 ### Port conflicts
 
-Stop any process already using the configured service ports, or update the service mappings in `docker-compose.yml`.
+Stop processes using the configured ports or update the port mappings in `docker-compose.yml`.
 
 ### Mobile application cannot reach the API
 
 Confirm that:
 
 - The API gateway is running
-- The mobile API URL uses an address reachable from the device or emulator
-- Android emulator networking and browser/CORS settings are configured correctly
+- The mobile API URL is reachable from the device or emulator
+- Emulator networking and CORS settings are configured correctly
 
 ## Contributing
 
 1. Fork the repository.
 2. Create a feature branch.
 3. Make and test your changes.
-4. Commit your work with a clear message.
+4. Commit with a clear message.
 5. Open a pull request.
 
-Please keep service boundaries, API contracts, database migrations, and security conventions consistent.
+Please preserve service boundaries, API contracts, database migrations, and security conventions.
 
 ## License
 
-No license has been added to this repository. A license should be added before the project is published or reused by third parties.
+No license is currently included. Add a license before publishing or distributing the project.
 
 ## Repository
 
