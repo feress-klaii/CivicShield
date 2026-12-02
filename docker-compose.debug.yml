@@ -1,0 +1,15 @@
+# Publishes internal ports on loopback so the scripts in scripts/demo can reach them.
+# For local testing only: the normal stack keeps these services private.
+#   docker compose -f docker-compose.yml -f docker-compose.debug.yml up -d
+#   .\scripts\demo\Test-UserAndCase.ps1 -GatewayUrl http://localhost:8084
+#   .\scripts\demo\Test-AbuseGrpc.ps1
+services:
+  user-service:
+    ports:
+      - "127.0.0.1:8091:8081"
+  case-service:
+    ports:
+      - "127.0.0.1:8083:8083"
+  abuse-service:
+    ports:
+      - "127.0.0.1:9092:9092"

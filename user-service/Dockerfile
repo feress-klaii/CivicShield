@@ -11,11 +11,13 @@ COPY user-service/src user-service/src
 RUN --mount=type=cache,target=/root/.m2,sharing=locked \
     mvn -B -ntp -f user-service/pom.xml clean package -DskipTests
 
-FROM eclipse-temurin:17-jre
+FROM eclipse-temurin:17-jre-alpine
 WORKDIR /app
 # Run as an unprivileged user, not as root.
-RUN useradd --system --uid 10001 appuser
+RUN addgroup -S -g 10001 app && adduser -S -u 10001 -G app app
 COPY --from=build /workspace/user-service/target/user-service-*.jar app.jar
-USER appuser
+USER app
 EXPOSE 8081
+HEALTHCHECK --interval=15s --timeout=3s --start-period=40s --retries=5 \
+    CMD wget -qO- http://localhost:8081/actuator/health || exit 1
 ENTRYPOINT ["java", "-jar", "app.jar"]
