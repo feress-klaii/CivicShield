@@ -36,6 +36,12 @@ report:
   grpc:
     deadline-ms: 2000
     retry-wait-ms: 100
+  breaker:
+    window-size: 10
+    minimum-calls: 5
+    failure-rate: 50
+    open-seconds: 10
+    half-open-calls: 3
   case:
     base-url: ${CASE_SERVICE_URL:http://localhost:8083}
   incident:

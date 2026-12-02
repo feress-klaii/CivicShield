@@ -1,21 +1,22 @@
 package com.civicshield.report.config;
 
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
-
+import com.civicshield.report.check.AbuseCheck;
+import com.civicshield.report.check.DuplicateCheck;
+import com.civicshield.report.check.GrpcAbuseCheck;
+import com.civicshield.report.check.GrpcDuplicateCheck;
+import com.civicshield.report.check.GrpcSupport;
+import com.civicshield.report.security.ServiceTokenFactory;
+import io.github.resilience4j.circuitbreaker.CircuitBreaker;
+import io.grpc.ManagedChannel;
+import io.grpc.ManagedChannelBuilder;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
-import com.civicshield.report.check.AbuseCheck;
-import com.civicshield.report.check.DuplicateCheck;
-import com.civicshield.report.check.GrpcAbuseCheck;
-import com.civicshield.report.check.GrpcDuplicateCheck;
-import com.civicshield.report.security.ServiceTokenFactory;
-
-import io.grpc.ManagedChannel;
-import io.grpc.ManagedChannelBuilder;
+import java.time.Duration;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 @Configuration
 public class ClientsConfig {
@@ -35,16 +36,30 @@ public class ClientsConfig {
     AbuseCheck abuseCheck(@Qualifier("abuseChannel") ManagedChannel channel,
                           ServiceTokenFactory tokens,
                           @Value("${report.grpc.deadline-ms}") long deadlineMs,
-                          @Value("${report.grpc.retry-wait-ms}") long retryWaitMs) {
-        return new GrpcAbuseCheck(channel, tokens, deadlineMs, retryWaitMs);
+                          @Value("${report.grpc.retry-wait-ms}") long retryWaitMs,
+                          @Value("${report.breaker.window-size:10}") int windowSize,
+                          @Value("${report.breaker.minimum-calls:5}") int minimumCalls,
+                          @Value("${report.breaker.failure-rate:50}") float failureRate,
+                          @Value("${report.breaker.open-seconds:10}") long openSeconds,
+                          @Value("${report.breaker.half-open-calls:3}") int halfOpenCalls) {
+        CircuitBreaker breaker = GrpcSupport.breaker("abuse-service", windowSize, minimumCalls,
+                failureRate, Duration.ofSeconds(openSeconds), halfOpenCalls);
+        return new GrpcAbuseCheck(channel, tokens, deadlineMs, retryWaitMs, breaker);
     }
 
     @Bean
     DuplicateCheck duplicateCheck(@Qualifier("correlationChannel") ManagedChannel channel,
                                   ServiceTokenFactory tokens,
                                   @Value("${report.grpc.deadline-ms}") long deadlineMs,
-                                  @Value("${report.grpc.retry-wait-ms}") long retryWaitMs) {
-        return new GrpcDuplicateCheck(channel, tokens, deadlineMs, retryWaitMs);
+                                  @Value("${report.grpc.retry-wait-ms}") long retryWaitMs,
+                                  @Value("${report.breaker.window-size:10}") int windowSize,
+                                  @Value("${report.breaker.minimum-calls:5}") int minimumCalls,
+                                  @Value("${report.breaker.failure-rate:50}") float failureRate,
+                                  @Value("${report.breaker.open-seconds:10}") long openSeconds,
+                                  @Value("${report.breaker.half-open-calls:3}") int halfOpenCalls) {
+        CircuitBreaker breaker = GrpcSupport.breaker("correlation-service", windowSize, minimumCalls,
+                failureRate, Duration.ofSeconds(openSeconds), halfOpenCalls);
+        return new GrpcDuplicateCheck(channel, tokens, deadlineMs, retryWaitMs, breaker);
     }
 
     @Bean(destroyMethod = "shutdown")
