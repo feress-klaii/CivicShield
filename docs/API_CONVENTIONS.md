@@ -87,7 +87,7 @@ Some services add an optional `details` list. Messages never contain submitted v
 
 ## Resilience
 
-- gRPC deadline 2 s. At most 2 retries, and only on `UNAVAILABLE`.
+- gRPC deadline 2 s. At most 2 retries, and only on `UNAVAILABLE`. report-service wraps each gRPC dependency (abuse, correlation) in a circuit breaker: window of 10 calls, at least 5 calls before it can open, 50% failure rate, open for 10 s, then 3 trial calls. While it is open the call is skipped and the report is saved as `UNCHECKED` at once. Only outages count (unavailable, timeout, internal and authentication errors); invalid requests do not.
 - report-service to case-service: 1 s connect timeout, 3 s read timeout.
 - case-service to the legacy system (SOAP): 1 s connect timeout, 2 s read timeout, with a circuit breaker: sliding window of 10 calls, at least 5 calls before it can open, 50% failure rate, open for 10 s, then 2 trial calls. Only unavailability counts as a failure (outage, timeout, `SERVICE_UNAVAILABLE`); `INVALID_REQUEST` and `NOT_FOUND` do not.
 - A failing dependency never loses data:
