@@ -11,6 +11,7 @@ import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
@@ -90,7 +91,9 @@ public class GlobalExceptionHandler {
                                                        HttpServletRequest request, List<FieldDetail> details) {
         Object attribute = request.getAttribute(CorrelationIdFilter.ATTRIBUTE);
         String correlationId = attribute instanceof String s ? s : UUID.randomUUID().toString();
+        // Always JSON, even when the client only asked for text/event-stream.
         return ResponseEntity.status(status)
+                .contentType(MediaType.APPLICATION_JSON)
                 .body(new ErrorResponse(code, message, correlationId, Instant.now(), details));
     }
 }
