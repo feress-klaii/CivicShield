@@ -23,7 +23,25 @@ Secure citizen incident reporting platform. Project owners: Ghada Ben Nasr and F
 
 ## How to run
 
-Coming soon (Docker Compose).
+From the repository root, copy `.env.example` to `.env`. Replace the placeholder
+PostgreSQL password and JWT secret with private values before starting the stack.
+The decoded JWT secret must contain at least 32 bytes.
+
+    Copy-Item .env.example .env
+    docker compose up --build -d
+    docker compose ps
+
+The API Gateway is available at `http://localhost:8084`; the municipal simulator
+is at `http://localhost:8085`. PostgreSQL is available locally on port 5433.
+These host ports bind to loopback only; service-to-service traffic uses the
+Compose network. The browser frontend should allow `http://localhost:8081` as
+an origin and use the Gateway at `http://localhost:8084`.
+
+The PostgreSQL init script creates a separate database for each service and runs
+only when the PostgreSQL data volume is first created. If reusing an existing
+volume, keep the PostgreSQL credentials that initialized it. `docker compose
+down` stops the stack while preserving the database and simulator volumes; do
+not use `down -v` unless you intend to delete that data.
 
 ## Technology and architecture
 
