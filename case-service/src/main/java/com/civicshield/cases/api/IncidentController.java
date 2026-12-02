@@ -1,10 +1,16 @@
 package com.civicshield.cases.api;
 
+import com.civicshield.cases.domain.Incident;
 import com.civicshield.cases.domain.IncidentStatus;
 import com.civicshield.cases.domain.WorkOrderState;
+import com.civicshield.cases.error.BadRequestException;
+import com.civicshield.cases.nearby.NearbyQuery;
+import com.civicshield.cases.nearby.NearbyReportsStreamer;
 import com.civicshield.cases.security.AuthenticatedPrincipal;
+import com.civicshield.cases.security.CorrelationIdFilter;
 import com.civicshield.cases.service.CreateResult;
 import com.civicshield.cases.service.IncidentService;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import java.net.URI;
 import java.util.List;
@@ -19,15 +25,21 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter;
 
 @RestController
 @RequestMapping("/api/v1")
 public class IncidentController {
 
-    private final IncidentService service;
+    private static final int MAX_RADIUS_METERS = 5000;
+    private static final int MAX_RESULTS = 500;
 
-    public IncidentController(IncidentService service) {
+    private final IncidentService service;
+    private final NearbyReportsStreamer nearbyStreamer;
+
+    public IncidentController(IncidentService service, NearbyReportsStreamer nearbyStreamer) {
         this.service = service;
+        this.nearbyStreamer = nearbyStreamer;
     }
 
     @PostMapping("/internal/incidents")
@@ -66,6 +78,32 @@ public class IncidentController {
     @GetMapping("/incidents/{id}/history")
     public List<StatusChangeResponse> history(@PathVariable UUID id) {
         return service.history(id).stream().map(StatusChangeResponse::from).toList();
+    }
+
+    /**
+     * Server-Sent Events. Relays the gRPC stream StreamNearbyReports of correlation-service: one "report"
+     * event per report found near the incident, then one "done" event. If the stream breaks after the
+     * response has started, an "error" event is sent instead, because the status 200 is already out.
+     * Problems found before the stream starts are normal JSON errors.
+     */
+    @GetMapping("/incidents/{id}/nearby-reports")
+    public SseEmitter nearbyReports(@PathVariable UUID id,
+                                    @RequestParam(defaultValue = "100") int radiusMeters,
+                                    @RequestParam(defaultValue = "50") int maxResults,
+                                    HttpServletRequest request) {
+        if (radiusMeters < 1 || radiusMeters > MAX_RADIUS_METERS) {
+            throw new BadRequestException("radiusMeters must be between 1 and " + MAX_RADIUS_METERS);
+        }
+        if (maxResults < 1 || maxResults > MAX_RESULTS) {
+            throw new BadRequestException("maxResults must be between 1 and " + MAX_RESULTS);
+        }
+        Incident incident = service.get(id);
+        Object attribute = request.getAttribute(CorrelationIdFilter.ATTRIBUTE);
+        String correlationId = attribute instanceof String s ? s : UUID.randomUUID().toString();
+        // The incident's own first report is left out: the operator already has it.
+        NearbyQuery query = new NearbyQuery(incident.getLatitude(), incident.getLongitude(),
+                radiusMeters, maxResults, incident.getReportId().toString());
+        return nearbyStreamer.open(query, correlationId);
     }
 
     @PostMapping("/incidents/{id}/work-order")
