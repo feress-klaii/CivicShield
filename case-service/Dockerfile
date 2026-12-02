@@ -7,6 +7,7 @@ FROM maven:3.9-eclipse-temurin-17 AS build
 WORKDIR /workspace
 COPY pom.xml pom.xml
 COPY contracts/soap contracts/soap
+COPY contracts/grpc contracts/grpc
 COPY case-service/pom.xml case-service/pom.xml
 COPY case-service/src case-service/src
 # The cache keeps downloaded dependencies between builds. It is not part of the image.
