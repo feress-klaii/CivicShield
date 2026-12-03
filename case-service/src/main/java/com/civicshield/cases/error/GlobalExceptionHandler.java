@@ -51,7 +51,8 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.BAD_REQUEST, "VALIDATION_ERROR", message, request, null);
     }
 
-    @ExceptionHandler({IncidentNotFoundException.class, NotificationNotFoundException.class})
+    @ExceptionHandler({IncidentNotFoundException.class, NotificationNotFoundException.class,
+            DuplicateReportTargetNotFoundException.class})
     ResponseEntity<ErrorResponse> notFound(RuntimeException ex, HttpServletRequest request) {
         return build(HttpStatus.NOT_FOUND, "NOT_FOUND", ex.getMessage(), request, null);
     }
@@ -74,6 +75,12 @@ public class GlobalExceptionHandler {
     @ExceptionHandler(InvalidStatusTransitionException.class)
     ResponseEntity<ErrorResponse> invalidTransition(InvalidStatusTransitionException ex, HttpServletRequest request) {
         return build(HttpStatus.CONFLICT, "INVALID_STATUS_TRANSITION", ex.getMessage(), request, null);
+    }
+
+    @ExceptionHandler(DuplicateReportTargetNotActiveException.class)
+    ResponseEntity<ErrorResponse> duplicateTargetNotActive(
+            DuplicateReportTargetNotActiveException ex, HttpServletRequest request) {
+        return build(HttpStatus.CONFLICT, "DUPLICATE_TARGET_NOT_ACTIVE", ex.getMessage(), request, null);
     }
 
     @ExceptionHandler(WorkOrderNotAllowedException.class)

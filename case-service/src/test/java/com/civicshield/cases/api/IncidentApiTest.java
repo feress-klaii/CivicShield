@@ -371,7 +371,9 @@ class IncidentApiTest {
                         .header(HttpHeaders.AUTHORIZATION, bearer(serviceToken()))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(missingTarget))
-                .andExpect(status().isNotFound());
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.code").value("NOT_FOUND"))
+                .andExpect(jsonPath("$.correlationId").exists());
 
         mvc.perform(get("/api/v1/notifications")
                         .header(HttpHeaders.AUTHORIZATION,
@@ -395,7 +397,9 @@ class IncidentApiTest {
                         .content("""
                                 {"reportId":"%s","reporterUserId":"%s","duplicateOfReportId":"%s"}
                                 """.formatted(UUID.randomUUID(), UUID.randomUUID(), firstReport)))
-                .andExpect(status().isConflict());
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.code").value("DUPLICATE_TARGET_NOT_ACTIVE"))
+                .andExpect(jsonPath("$.correlationId").exists());
     }
 
     @Test

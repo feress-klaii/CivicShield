@@ -90,9 +90,13 @@ paths:
         '403':
           $ref: './error-model.yaml#/components/responses/Forbidden'
         '404':
-          description: The referenced report does not yet have an incident.
+          $ref: './error-model.yaml#/components/responses/NotFound'
         '409':
-          description: The referenced incident is no longer active.
+          description: The referenced incident is no longer active. Code DUPLICATE_TARGET_NOT_ACTIVE.
+          content:
+            application/json:
+              schema:
+                $ref: './error-model.yaml#/components/schemas/ErrorResponse'
   /api/v1/internal/reports/statuses:
     post:
       summary: Look up incident statuses for report IDs
@@ -406,7 +410,8 @@ components:
     Conflict:
       description: >
         The request conflicts with the current state. Code
-        INVALID_STATUS_TRANSITION or WORK_ORDER_NOT_ALLOWED.
+        INVALID_STATUS_TRANSITION, WORK_ORDER_NOT_ALLOWED, or
+        DUPLICATE_TARGET_NOT_ACTIVE.
       content:
         application/json:
           schema:

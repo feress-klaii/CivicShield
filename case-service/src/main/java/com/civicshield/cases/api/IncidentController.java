@@ -4,6 +4,8 @@ import com.civicshield.cases.domain.Incident;
 import com.civicshield.cases.domain.IncidentStatus;
 import com.civicshield.cases.domain.WorkOrderState;
 import com.civicshield.cases.error.BadRequestException;
+import com.civicshield.cases.error.DuplicateReportTargetNotActiveException;
+import com.civicshield.cases.error.DuplicateReportTargetNotFoundException;
 import com.civicshield.cases.nearby.NearbyQuery;
 import com.civicshield.cases.nearby.NearbyReportsStreamer;
 import com.civicshield.cases.security.AuthenticatedPrincipal;
@@ -64,8 +66,8 @@ public class IncidentController {
                 request.reportId(), request.reporterUserId(), request.duplicateOfReportId());
         return switch (result) {
             case LINKED -> ResponseEntity.noContent().build();
-            case TARGET_NOT_FOUND -> ResponseEntity.notFound().build();
-            case TARGET_CLOSED -> ResponseEntity.status(409).build();
+            case TARGET_NOT_FOUND -> throw new DuplicateReportTargetNotFoundException();
+            case TARGET_CLOSED -> throw new DuplicateReportTargetNotActiveException();
         };
     }
 
