@@ -96,7 +96,8 @@ class IncidentGroupingTest {
 
     private static String body(UUID reportId, String category, String clusterId, String priority) {
         String cluster = clusterId == null ? "" : ",\"clusterId\":\"" + clusterId + "\"";
-        return "{\"reportId\":\"" + reportId + "\",\"category\":\"" + category
+        return "{\"reportId\":\"" + reportId + "\",\"reporterUserId\":\"" + reportId
+                + "\",\"category\":\"" + category
                 + "\",\"description\":\"Large pothole near the school\",\"latitude\":36.8,\"longitude\":10.18,"
                 + "\"priority\":\"" + priority + "\"" + cluster + "}";
     }

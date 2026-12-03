@@ -15,6 +15,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import com.civicshield.report.dto.CreateReportRequest;
+import com.civicshield.report.dto.CitizenReportResponse;
 import com.civicshield.report.dto.ReportResponse;
 import com.civicshield.report.entity.Report;
 import com.civicshield.report.exception.BadRequestException;
@@ -36,32 +37,43 @@ public class ReportController {
     }
 
     @PostMapping
-    public ResponseEntity<ReportResponse> create(
+    public ResponseEntity<CitizenReportResponse> create(
             @Valid @RequestBody CreateReportRequest request,
             @AuthenticationPrincipal AuthenticatedUser user,
             HttpServletRequest http) {
         Report saved = reportService.create(user, request, CorrelationIdFilter.current(http));
         return ResponseEntity
                 .created(URI.create("/api/v1/reports/" + saved.getId()))
-                .body(ReportResponse.from(saved));
+                .body(reportService.citizenResponse(saved, CorrelationIdFilter.current(http)));
     }
 
     @GetMapping
-    public List<ReportResponse> list(
+    public List<?> list(
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size,
-            @AuthenticationPrincipal AuthenticatedUser user) {
+            @AuthenticationPrincipal AuthenticatedUser user,
+            HttpServletRequest http) {
         if (page < 0) {
             throw new BadRequestException("page must not be negative");
         }
         if (size < 1 || size > 100) {
             throw new BadRequestException("size must be between 1 and 100");
         }
-        return reportService.list(user, page, size).stream().map(ReportResponse::from).toList();
+        List<Report> reports = reportService.list(user, page, size);
+        if (reportService.canViewAnalysis(user)) {
+            return reports.stream().map(ReportResponse::from).toList();
+        }
+        return reportService.citizenResponses(reports, CorrelationIdFilter.current(http));
     }
 
     @GetMapping("/{id}")
-    public ReportResponse get(@PathVariable UUID id, @AuthenticationPrincipal AuthenticatedUser user) {
-        return ReportResponse.from(reportService.get(user, id));
+    public Object get(@PathVariable UUID id,
+                      @AuthenticationPrincipal AuthenticatedUser user,
+                      HttpServletRequest http) {
+        Report report = reportService.get(user, id);
+        if (reportService.canViewAnalysis(user)) {
+            return ReportResponse.from(report);
+        }
+        return reportService.citizenResponse(report, CorrelationIdFilter.current(http));
     }
 }

@@ -13,8 +13,9 @@ paths:
       summary: Create a report
       description: >
         Calls correlation-service (duplicate check) and abuse-service
-        (score) over gRPC before saving. If one is down, the report is
-        still saved and the flag UNCHECKED is returned.
+        (score) over gRPC before saving. If one is down, the report is still
+        saved. Staff responses include the UNCHECKED analysis flag; citizen
+        responses omit internal analysis and indicate status availability.
       requestBody:
         required: true
         content:
@@ -23,11 +24,11 @@ paths:
               $ref: '#/components/schemas/CreateReportRequest'
       responses:
         '201':
-          description: Report saved
+          description: Report saved with a citizen-safe response.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ReportResponse'
+                $ref: '#/components/schemas/CitizenReportResponse'
         '400':
           $ref: './error-model.yaml#/components/responses/BadRequest'
         '401':
@@ -46,13 +47,15 @@ paths:
           schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
       responses:
         '200':
-          description: Page of reports
+          description: Page of reports. Citizens receive the privacy-safe response; staff receive analysis fields.
           content:
             application/json:
               schema:
                 type: array
                 items:
-                  $ref: '#/components/schemas/ReportResponse'
+                  oneOf:
+                    - $ref: '#/components/schemas/CitizenReportResponse'
+                    - $ref: '#/components/schemas/ReportResponse'
         '401':
           $ref: './error-model.yaml#/components/responses/Unauthorized'
   /api/v1/reports/{id}:
@@ -65,11 +68,13 @@ paths:
           schema: { type: string, format: uuid }
       responses:
         '200':
-          description: The report
+          description: The report. Citizens receive the privacy-safe response; staff receive analysis fields.
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/ReportResponse'
+                oneOf:
+                  - $ref: '#/components/schemas/CitizenReportResponse'
+                  - $ref: '#/components/schemas/ReportResponse'
         '401':
           $ref: './error-model.yaml#/components/responses/Unauthorized'
         '403':
@@ -137,6 +142,35 @@ components:
           minimum: 0
           maximum: 100
           nullable: true
+        createdAt:
+          type: string
+          format: date-time
+    CitizenReportResponse:
+      type: object
+      required: [id, category, description, latitude, longitude, status, statusAvailable, createdAt]
+      description: >
+        Citizen-only response. Excludes userId, duplicate metadata, abuse
+        scores, analysis flags, cluster ids, and incident processing state.
+      properties:
+        id:
+          type: string
+          format: uuid
+        category:
+          type: string
+        description:
+          type: string
+        latitude:
+          type: number
+          format: double
+        longitude:
+          type: number
+          format: double
+        status:
+          type: string
+          description: Incident status, RECEIVED when no incident is linked, or UNKNOWN when case-service is unavailable.
+          enum: [RECEIVED, OPEN, IN_PROGRESS, RESOLVED, CLOSED, UNKNOWN]
+        statusAvailable:
+          type: boolean
         createdAt:
           type: string
           format: date-time

@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -25,11 +26,19 @@ import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
+import com.civicshield.report.cases.CaseClient;
+import com.civicshield.report.entity.Report;
+import com.civicshield.report.repository.ReportRepository;
 import com.jayway.jsonpath.JsonPath;
 
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.io.Decoders;
 import io.jsonwebtoken.security.Keys;
+import java.time.Instant;
+import java.util.Map;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.when;
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -55,6 +64,19 @@ class ReportQueryApiTest {
     @Autowired
     MockMvc mockMvc;
 
+    @Autowired
+    ReportRepository repository;
+
+    @MockBean
+    CaseClient caseClient;
+
+    @org.junit.jupiter.api.BeforeEach
+    void caseServiceIsAvailable() {
+        when(caseClient.createIncident(any(), anyString())).thenReturn(CaseClient.Outcome.ACCEPTED);
+        when(caseClient.lookupStatuses(any(), anyString()))
+                .thenReturn(new CaseClient.StatusLookup(true, Map.of()));
+    }
+
     @Test
     void citizenListsOnlyOwnReports() throws Exception {
         UUID alice = UUID.randomUUID();
@@ -67,8 +89,8 @@ class ReportQueryApiTest {
                         .header(HttpHeaders.AUTHORIZATION, bearer(alice, "CITIZEN")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.length()").value(2))
-                .andExpect(jsonPath("$[0].userId").value(alice.toString()))
-                .andExpect(jsonPath("$[1].userId").value(alice.toString()));
+                .andExpect(jsonPath("$[0].userId").doesNotExist())
+                .andExpect(jsonPath("$[1].flags").doesNotExist());
     }
 
     @Test
@@ -107,7 +129,37 @@ class ReportQueryApiTest {
                         .header(HttpHeaders.AUTHORIZATION, bearer(alice, "CITIZEN")))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.id").value(id))
-                .andExpect(jsonPath("$.userId").value(alice.toString()));
+                .andExpect(jsonPath("$.userId").doesNotExist())
+                .andExpect(jsonPath("$.status").value("RECEIVED"));
+    }
+
+    @Test
+    void citizenCannotSeeAnalysisInListOrIndividualReportResponses() throws Exception {
+        UUID alice = UUID.randomUUID();
+        Report sensitive = new Report(UUID.randomUUID(), alice.toString(), "POTHOLE",
+                "Potential duplicate", 36.8, 10.18, Instant.now());
+        UUID originalId = UUID.randomUUID();
+        sensitive.setFlags("DUPLICATE,ABUSE_SUSPECTED");
+        sensitive.setDuplicateOfReportId(originalId);
+        sensitive.setAbuseScore(91);
+        repository.save(sensitive);
+
+        mockMvc.perform(get("/api/v1/reports")
+                        .header(HttpHeaders.AUTHORIZATION, bearer(alice, "CITIZEN")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id").value(sensitive.getId().toString()))
+                .andExpect(jsonPath("$[0].flags").doesNotExist())
+                .andExpect(jsonPath("$[0].duplicateOfReportId").doesNotExist())
+                .andExpect(jsonPath("$[0].abuseScore").doesNotExist())
+                .andExpect(jsonPath("$[0].clusterId").doesNotExist());
+
+        mockMvc.perform(get("/api/v1/reports/" + sensitive.getId())
+                        .header(HttpHeaders.AUTHORIZATION, bearer(alice, "CITIZEN")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.flags").doesNotExist())
+                .andExpect(jsonPath("$.duplicateOfReportId").doesNotExist())
+                .andExpect(jsonPath("$.abuseScore").doesNotExist())
+                .andExpect(jsonPath("$.clusterId").doesNotExist());
     }
 
     @Test
@@ -127,7 +179,25 @@ class ReportQueryApiTest {
         mockMvc.perform(get("/api/v1/reports/" + id)
                         .header(HttpHeaders.AUTHORIZATION, bearer(UUID.randomUUID(), "OPERATOR")))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.id").value(id));
+                .andExpect(jsonPath("$.id").value(id))
+                .andExpect(jsonPath("$.flags").exists());
+    }
+
+    @Test
+    void administratorCanSeeInternalAnalysisFields() throws Exception {
+        Report report = new Report(UUID.randomUUID(), UUID.randomUUID().toString(), "POTHOLE",
+                "Potential duplicate", 36.8, 10.18, Instant.now());
+        report.setFlags("DUPLICATE");
+        report.setDuplicateOfReportId(UUID.randomUUID());
+        report.setAbuseScore(42);
+        repository.save(report);
+
+        mockMvc.perform(get("/api/v1/reports/" + report.getId())
+                        .header(HttpHeaders.AUTHORIZATION, bearer(UUID.randomUUID(), "ADMIN")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.flags[0]").value("DUPLICATE"))
+                .andExpect(jsonPath("$.duplicateOfReportId").exists())
+                .andExpect(jsonPath("$.abuseScore").value(42));
     }
 
     @Test

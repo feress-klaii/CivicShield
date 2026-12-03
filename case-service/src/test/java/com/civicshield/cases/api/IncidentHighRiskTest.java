@@ -79,7 +79,8 @@ class IncidentHighRiskTest {
     }
 
     private static String body(UUID reportId, String risk) {
-        return "{\"reportId\":\"" + reportId + "\",\"category\":\"POTHOLE\","
+        return "{\"reportId\":\"" + reportId + "\",\"reporterUserId\":\"" + reportId
+                + "\",\"category\":\"POTHOLE\","
                 + "\"description\":\"Large pothole near the school\",\"latitude\":36.8,\"longitude\":10.18,"
                 + "\"abuseRiskLevel\":\"" + risk + "\"}";
     }

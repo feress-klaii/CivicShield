@@ -19,16 +19,20 @@ public class IncidentReport {
     @Column(name = "incident_id", nullable = false, updatable = false)
     private UUID incidentId;
 
+    @Column(name = "reporter_user_id")
+    private UUID reporterUserId;
+
     @Column(name = "linked_at", nullable = false, updatable = false)
     private Instant linkedAt;
 
     protected IncidentReport() {
     }
 
-    public static IncidentReport link(UUID reportId, UUID incidentId, Instant now) {
+    public static IncidentReport link(UUID reportId, UUID incidentId, UUID reporterUserId, Instant now) {
         IncidentReport l = new IncidentReport();
         l.reportId = reportId;
         l.incidentId = incidentId;
+        l.reporterUserId = reporterUserId;
         l.linkedAt = now;
         return l;
     }
@@ -39,6 +43,16 @@ public class IncidentReport {
 
     public UUID getIncidentId() {
         return incidentId;
+    }
+
+    public UUID getReporterUserId() {
+        return reporterUserId;
+    }
+
+    public void setReporterUserIdIfMissing(UUID userId) {
+        if (reporterUserId == null) {
+            reporterUserId = userId;
+        }
     }
 
     public Instant getLinkedAt() {

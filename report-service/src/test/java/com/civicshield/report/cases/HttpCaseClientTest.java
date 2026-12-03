@@ -4,6 +4,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Base64;
+import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -28,6 +29,8 @@ class HttpCaseClientTest {
     private static final String SECRET = Base64.getEncoder().encodeToString(
             "test-secret-test-secret-test-secret-123456".getBytes(StandardCharsets.UTF_8));
     private static final String URL = "http://case-service/api/v1/internal/incidents";
+    private static final String STATUS_URL = "http://case-service/api/v1/internal/reports/statuses";
+    private static final String DUPLICATE_LINK_URL = "http://case-service/api/v1/internal/reports/duplicate-links";
 
     private MockRestServiceServer server;
     private HttpCaseClient client;
@@ -41,7 +44,8 @@ class HttpCaseClientTest {
     }
 
     private static CaseClient.IncidentRequest request(String clusterId) {
-        return new CaseClient.IncidentRequest(UUID.randomUUID(), "POTHOLE", "Big hole near the school",
+        return new CaseClient.IncidentRequest(UUID.randomUUID(), UUID.randomUUID(),
+                "POTHOLE", "Big hole near the school",
                 36.8, 10.18, clusterId, "LOW");
     }
 
@@ -53,6 +57,7 @@ class HttpCaseClientTest {
                 .andExpect(header("Authorization", startsWith("Bearer ")))
                 .andExpect(header("X-Correlation-Id", "corr-1"))
                 .andExpect(jsonPath("$.reportId").value(request.reportId().toString()))
+                .andExpect(jsonPath("$.reporterUserId").value(request.reporterUserId().toString()))
                 .andExpect(jsonPath("$.category").value("POTHOLE"))
                 .andExpect(jsonPath("$.clusterId").value("cluster-1"))
                 .andExpect(jsonPath("$.abuseRiskLevel").value("LOW"))
@@ -96,6 +101,34 @@ class HttpCaseClientTest {
     }
 
     @Test
+    void duplicateReportIsLinkedWithoutCreatingAnIncident() {
+        CaseClient.DuplicateLinkRequest request = new CaseClient.DuplicateLinkRequest(
+                UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID());
+        server.expect(requestTo(DUPLICATE_LINK_URL))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(header("Authorization", startsWith("Bearer ")))
+                .andExpect(header("X-Correlation-Id", "corr-link"))
+                .andExpect(jsonPath("$.reportId").value(request.reportId().toString()))
+                .andExpect(jsonPath("$.reporterUserId").value(request.reporterUserId().toString()))
+                .andExpect(jsonPath("$.duplicateOfReportId").value(request.duplicateOfReportId().toString()))
+                .andRespond(withStatus(HttpStatus.NO_CONTENT));
+
+        assertThat(client.linkDuplicate(request, "corr-link")).isEqualTo(CaseClient.Outcome.ACCEPTED);
+        server.verify();
+    }
+
+    @Test
+    void missingDuplicateTargetIsRetriedButClosedTargetIsNot() {
+        CaseClient.DuplicateLinkRequest request = new CaseClient.DuplicateLinkRequest(
+                UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID());
+        server.expect(requestTo(DUPLICATE_LINK_URL)).andRespond(withStatus(HttpStatus.NOT_FOUND));
+        server.expect(requestTo(DUPLICATE_LINK_URL)).andRespond(withStatus(HttpStatus.CONFLICT));
+
+        assertThat(client.linkDuplicate(request, "c1")).isEqualTo(CaseClient.Outcome.UNAVAILABLE);
+        assertThat(client.linkDuplicate(request, "c1")).isEqualTo(CaseClient.Outcome.REJECTED);
+    }
+
+    @Test
     void authProblemIsWorthRetryingBecauseItIsAConfigurationIssue() {
         server.expect(requestTo(URL)).andRespond(withStatus(HttpStatus.UNAUTHORIZED));
 
@@ -109,5 +142,32 @@ class HttpCaseClientTest {
         });
 
         assertThat(client.createIncident(request(null), "c1")).isEqualTo(CaseClient.Outcome.UNAVAILABLE);
+    }
+
+    @Test
+    void statusLookupReturnsTheMappedIncidentStatuses() {
+        UUID reportId = UUID.randomUUID();
+        server.expect(requestTo(STATUS_URL))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(header("Authorization", startsWith("Bearer ")))
+                .andExpect(header("X-Correlation-Id", "corr-status"))
+                .andExpect(jsonPath("$.reportIds[0]").value(reportId.toString()))
+                .andRespond(withStatus(HttpStatus.OK)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .body("[{\"reportId\":\"" + reportId + "\",\"status\":\"IN_PROGRESS\"}]"));
+
+        CaseClient.StatusLookup result = client.lookupStatuses(List.of(reportId), "corr-status");
+
+        assertThat(result.available()).isTrue();
+        assertThat(result.statuses()).containsEntry(reportId, "IN_PROGRESS");
+        server.verify();
+    }
+
+    @Test
+    void statusLookupReportsAvailabilityFailureExplicitly() {
+        server.expect(requestTo(STATUS_URL))
+                .andRespond(withStatus(HttpStatus.SERVICE_UNAVAILABLE));
+
+        assertThat(client.lookupStatuses(List.of(UUID.randomUUID()), "c1").available()).isFalse();
     }
 }

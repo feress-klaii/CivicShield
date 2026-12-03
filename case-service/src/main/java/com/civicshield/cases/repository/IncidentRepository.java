@@ -19,6 +19,8 @@ public interface IncidentRepository extends JpaRepository<Incident, UUID> {
 
     Optional<Incident> findByReportId(UUID reportId);
 
+    List<Incident> findByReportIdIn(Collection<UUID> reportIds);
+
     List<Incident> findByClusterIdAndCategoryAndStatusIn(String clusterId, Category category,
                                                          Collection<IncidentStatus> statuses);
 

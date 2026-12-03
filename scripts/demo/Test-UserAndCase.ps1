@@ -58,7 +58,8 @@ Write-Host ''
 Write-Host '== case-service: incident lifecycle'
 $reportId = [Guid]::NewGuid().ToString()
 $incidentBody = @{
-    reportId = $reportId; category = 'POTHOLE'; description = 'Deep pothole in the middle of the lane'
+    reportId = $reportId; reporterUserId = $citizenId
+    category = 'POTHOLE'; description = 'Deep pothole in the middle of the lane'
     latitude = 36.8065; longitude = 10.1815; priority = 'MEDIUM'; abuseRiskLevel = 'LOW'
 }
 $created = Invoke-Api 'create incident (service token)' 'POST' "$caseDirect/api/v1/internal/incidents" -Token $serviceToken -Body $incidentBody -Expect 201

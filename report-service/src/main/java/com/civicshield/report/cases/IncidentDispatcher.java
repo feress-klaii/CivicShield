@@ -1,6 +1,8 @@
 package com.civicshield.report.cases;
 
 import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
 
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -23,19 +25,32 @@ public class IncidentDispatcher {
         this.sendDuplicates = sendDuplicates;
     }
 
-    /** When off, confirmed duplicates are kept back so one pothole cannot get several work orders. */
+    /** When off, confirmed duplicates can only link to an active incident, never create a new work order. */
     public boolean sendDuplicates() {
         return sendDuplicates;
     }
 
-    /** One attempt. Never throws: a failure leaves the report PENDING for the retry job. */
+    public boolean shouldAttempt(Report report) {
+        return IncidentState.PENDING.equals(report.getIncidentState())
+                || (!sendDuplicates
+                && IncidentState.HELD_DUPLICATE.equals(report.getIncidentState())
+                && report.getDuplicateOfReportId() != null);
+    }
+
+    public CaseClient.StatusLookup lookupStatuses(List<UUID> reportIds, String correlationId) {
+        return caseClient.lookupStatuses(reportIds, correlationId);
+    }
+
+    /** One attempt. Never throws: a transient failure leaves the report PENDING for retry. */
     public Report attempt(Report report, String correlationId) {
         report.setIncidentAttempts(report.getIncidentAttempts() + 1);
         report.setIncidentLastAttemptAt(Instant.now());
 
         CaseClient.Outcome outcome;
         try {
-            outcome = caseClient.createIncident(toRequest(report), correlationId);
+            outcome = isLinkOnlyDuplicate(report)
+                    ? caseClient.linkDuplicate(toDuplicateLinkRequest(report), correlationId)
+                    : caseClient.createIncident(toRequest(report), correlationId);
         } catch (RuntimeException e) {
             log.warn("Unexpected error sending report {} to case-service: {}",
                     report.getId(), e.getClass().getSimpleName());
@@ -44,7 +59,8 @@ public class IncidentDispatcher {
 
         report.setIncidentState(switch (outcome) {
             case ACCEPTED -> IncidentState.CREATED;
-            case REJECTED -> IncidentState.REJECTED;
+            case REJECTED -> isLinkOnlyDuplicate(report)
+                    ? IncidentState.HELD_DUPLICATE : IncidentState.REJECTED;
             case UNAVAILABLE -> IncidentState.PENDING;
         });
         log.info("Incident for report {}: {} (attempt {})",
@@ -55,8 +71,20 @@ public class IncidentDispatcher {
     private static CaseClient.IncidentRequest toRequest(Report report) {
         // UNKNOWN tells case-service that abuse-service did not answer. It is not held for review.
         String risk = report.getAbuseRiskLevel() == null ? "UNKNOWN" : report.getAbuseRiskLevel();
-        return new CaseClient.IncidentRequest(report.getId(), report.getCategory(),
+        return new CaseClient.IncidentRequest(report.getId(), UUID.fromString(report.getUserId()),
+                report.getCategory(),
                 report.getDescription(), report.getLatitude(), report.getLongitude(),
                 report.getClusterId(), risk);
+    }
+
+    private boolean isLinkOnlyDuplicate(Report report) {
+        return !sendDuplicates && report.getDuplicateOfReportId() != null
+                && (IncidentState.HELD_DUPLICATE.equals(report.getIncidentState())
+                || IncidentState.PENDING.equals(report.getIncidentState()));
+    }
+
+    private static CaseClient.DuplicateLinkRequest toDuplicateLinkRequest(Report report) {
+        return new CaseClient.DuplicateLinkRequest(report.getId(), UUID.fromString(report.getUserId()),
+                report.getDuplicateOfReportId());
     }
 }

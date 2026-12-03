@@ -51,8 +51,8 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.BAD_REQUEST, "VALIDATION_ERROR", message, request, null);
     }
 
-    @ExceptionHandler(IncidentNotFoundException.class)
-    ResponseEntity<ErrorResponse> notFound(IncidentNotFoundException ex, HttpServletRequest request) {
+    @ExceptionHandler({IncidentNotFoundException.class, NotificationNotFoundException.class})
+    ResponseEntity<ErrorResponse> notFound(RuntimeException ex, HttpServletRequest request) {
         return build(HttpStatus.NOT_FOUND, "NOT_FOUND", ex.getMessage(), request, null);
     }
 
