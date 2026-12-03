@@ -2,30 +2,32 @@ import React, { useCallback, useEffect, useState } from 'react';
 import { View, Text, ScrollView, Pressable } from 'react-native';
 import { Screen, Nav, Card, Btn, Chip, analysis, fmt, short } from '../ui';
 import { C, MONO } from '../theme';
-import { listReports, listIncidents, setIncidentStatus, approveWorkOrder, retryWorkOrder } from '../api';
+import { listReports, listIncidents, listUsers, updateUserRole, setIncidentStatus, approveWorkOrder, retryWorkOrder } from '../api';
 import { useAuth } from '../auth';
 
 const mono = { fontFamily: MONO, fontSize: 11.5, color: C.snow };
 const statuses = ['OPEN', 'IN_PROGRESS', 'RESOLVED', 'CLOSED'];
 
-export default function Staff() {
+function StaffDashboard({ adminMode = false }) {
   const { user, logout } = useAuth();
-  const [reports, setReports] = useState([]); const [inc, setInc] = useState([]);
+  const [reports, setReports] = useState([]); const [inc, setInc] = useState([]); const [users, setUsers] = useState([]);
   const [refreshing, setRefreshing] = useState(false); const [msg, setMsg] = useState('');
-  const [filter, setFilter] = useState(''); const [filterOpen, setFilterOpen] = useState(false); const [statusOpen, setStatusOpen] = useState(null);
-  const fetchDashboard = useCallback(() => Promise.all([listReports(), listIncidents()]), []);
+  const [filter, setFilter] = useState(''); const [filterOpen, setFilterOpen] = useState(false); const [statusOpen, setStatusOpen] = useState(null); const [userRoleOpen, setUserRoleOpen] = useState(null);
+  const fetchDashboard = useCallback(() => Promise.all([
+    listReports(), listIncidents(), adminMode ? listUsers() : Promise.resolve([]),
+  ]), [adminMode]);
   const load = useCallback(async () => {
     setRefreshing(true);
     try {
-      const [nextReports, nextIncidents] = await fetchDashboard();
-      setReports(nextReports); setInc(nextIncidents); setMsg('');
+      const [nextReports, nextIncidents, nextUsers] = await fetchDashboard();
+      setReports(nextReports); setInc(nextIncidents); setUsers(nextUsers); setMsg('');
     } catch (e) { setMsg(e.message); }
     finally { setRefreshing(false); }
   }, [fetchDashboard]);
   useEffect(() => {
     let active = true;
-    fetchDashboard().then(([nextReports, nextIncidents]) => {
-      if (active) { setReports(nextReports); setInc(nextIncidents); setMsg(''); }
+    fetchDashboard().then(([nextReports, nextIncidents, nextUsers]) => {
+      if (active) { setReports(nextReports); setInc(nextIncidents); setUsers(nextUsers); setMsg(''); }
     }).catch((e) => {
       if (active) setMsg(e.message);
     });
@@ -39,8 +41,8 @@ export default function Staff() {
   return (
     <Screen refreshing={refreshing} onRefresh={load}>
       <Nav user={user} onSignOut={logout} />
-      <Text style={{ color: C.white, fontFamily: MONO, fontSize: 20, fontWeight: '700', marginBottom: 4 }}>Operations console</Text>
-      <Text style={{ color: C.mist, fontFamily: MONO, fontSize: 12 }}>[ municipal staff · {reports.length} reports in view ]</Text>
+      <Text style={{ color: C.white, fontFamily: MONO, fontSize: 20, fontWeight: '700', marginBottom: 4 }}>{adminMode ? 'Administration console' : 'Operations console'}</Text>
+      <Text style={{ color: C.mist, fontFamily: MONO, fontSize: 12 }}>[ {adminMode ? 'administrator' : 'municipal staff'} · {reports.length} reports in view ]</Text>
       <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10, marginVertical: 14 }}>
         {stats.map(([label, value]) => (
           <Card key={label} style={{ flexGrow: 1, minWidth: 130, padding: 14, marginBottom: 0, borderRadius: 6 }}>
@@ -50,6 +52,39 @@ export default function Staff() {
         ))}
       </View>
       {!!msg && <Text style={{ color: C.orange, marginBottom: 8 }}>{msg}</Text>}
+
+      {adminMode && (
+        <Card style={{ padding: 14, borderRadius: 6 }}>
+          <Text style={{ color: C.teal, fontFamily: MONO, fontSize: 13, fontWeight: '700', letterSpacing: 1, marginBottom: 8 }}>USER ACCESS</Text>
+          <Text style={{ color: C.mist, fontFamily: MONO, fontSize: 11, marginBottom: 10 }}>Assign CITIZEN, OPERATOR, or ADMIN access. Your own role is protected.</Text>
+          {users.map((target) => (
+            <View key={target.id} style={{ borderTopWidth: 1, borderColor: C.line, paddingVertical: 10, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+              <View style={{ flex: 1, minWidth: 160 }}>
+                <Text style={{ color: C.snow, fontSize: 13 }}>{target.firstName} {target.lastName}</Text>
+                <Text style={{ color: C.mist, fontFamily: MONO, fontSize: 11, marginTop: 3 }}>{target.email}</Text>
+              </View>
+              <Pressable
+                disabled={target.id === user.userId}
+                onPress={() => setUserRoleOpen(userRoleOpen === target.id ? null : target.id)}
+                style={{ borderColor: C.line, borderWidth: 1, borderRadius: 6, paddingVertical: 6, paddingHorizontal: 9, opacity: target.id === user.userId ? 0.55 : 1 }}
+              >
+                <Text style={{ ...mono, color: C.teal }}>{target.role}{target.id === user.userId ? ' · YOU' : '  ⌄'}</Text>
+              </Pressable>
+              {userRoleOpen === target.id && target.id !== user.userId && (
+                <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 5 }}>
+                  {['CITIZEN', 'OPERATOR', 'ADMIN'].filter((role) => role !== target.role).map((role) => (
+                    <Btn key={role} small ghost title={role} onPress={() => act(async () => {
+                      await updateUserRole(target.id, role);
+                      setUserRoleOpen(null);
+                    })} />
+                  ))}
+                </View>
+              )}
+            </View>
+          ))}
+          {!users.length && <Text style={mono}>No users found.</Text>}
+        </Card>
+      )}
 
       <Card style={{ padding: 14, borderRadius: 6 }}>
         <Text style={{ color: C.teal, fontFamily: MONO, fontSize: 13, fontWeight: '700', letterSpacing: 1 }}>REPORTS</Text>
@@ -153,4 +188,12 @@ export default function Staff() {
       </Card>
     </Screen>
   );
+}
+
+export default function Staff() {
+  return <StaffDashboard />;
+}
+
+export function Admin() {
+  return <StaffDashboard adminMode />;
 }

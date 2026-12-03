@@ -1,9 +1,9 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { View, Text, Pressable, useWindowDimensions } from 'react-native';
 import * as Location from 'expo-location';
-import { Screen, Nav, Card, Field, Btn, Err, Chip, analysis, fmt, short } from '../ui';
+import { Screen, Nav, Card, Field, Btn, Err, Chip, fmt, short } from '../ui';
 import { C, CATS, MONO } from '../theme';
-import { listReports, createReport } from '../api';
+import { listReports, createReport, listNotifications, markNotificationRead } from '../api';
 import { useAuth } from '../auth';
 import MapPicker from '../components/MapPicker';
 
@@ -13,24 +13,29 @@ export default function Citizen() {
   const [categoryOpen, setCategoryOpen] = useState(false);
   const [err, setErr] = useState(''); const [busy, setBusy] = useState(false); const [done, setDone] = useState(null);
   const [reports, setReports] = useState([]); const [refreshing, setRefreshing] = useState(false);
+  const [notifications, setNotifications] = useState([]); const [notificationErr, setNotificationErr] = useState('');
   const { width } = useWindowDimensions();
   const wide = width > 800;
-  const fetchReports = useCallback(() => listReports(), []);
   const load = useCallback(async () => {
     setRefreshing(true);
-    try { setReports(await fetchReports()); setErr(''); }
-    catch (e) { setErr(e.message); }
-    finally { setRefreshing(false); }
-  }, [fetchReports]);
+    const [reportResult, notificationResult] = await Promise.allSettled([listReports(), listNotifications()]);
+    if (reportResult.status === 'fulfilled') { setReports(reportResult.value); setErr(''); }
+    else setErr(reportResult.reason.message);
+    if (notificationResult.status === 'fulfilled') { setNotifications(notificationResult.value); setNotificationErr(''); }
+    else setNotificationErr(notificationResult.reason.message);
+    setRefreshing(false);
+  }, []);
   useEffect(() => {
     let active = true;
-    fetchReports().then((items) => {
-      if (active) { setReports(items); setErr(''); }
-    }).catch((e) => {
-      if (active) setErr(e.message);
+    Promise.allSettled([listReports(), listNotifications()]).then(([reportResult, notificationResult]) => {
+      if (!active) return;
+      if (reportResult.status === 'fulfilled') { setReports(reportResult.value); setErr(''); }
+      else setErr(reportResult.reason.message);
+      if (notificationResult.status === 'fulfilled') { setNotifications(notificationResult.value); setNotificationErr(''); }
+      else setNotificationErr(notificationResult.reason.message);
     });
     return () => { active = false; };
-  }, [fetchReports]);
+  }, []);
 
   const place = (c) => setPin(c);
   const locate = async () => {
@@ -65,7 +70,7 @@ export default function Citizen() {
               <Text style={{ color: C.white, fontSize: 18, fontWeight: '700', marginBottom: 6 }}>Report received ✓</Text>
               <Text style={{ color: C.mist, fontSize: 14, marginBottom: 14 }}>Thank you. Keep this ID to follow your report:</Text>
               <Text selectable style={{ color: C.teal, fontFamily: MONO, fontSize: 15, fontWeight: '500' }}>{done.id}</Text>
-              <View style={{ flexDirection: 'row', flexWrap: 'wrap', marginVertical: 14, gap: 6 }}>{analysis(done).map((a) => <Chip key={a.label} {...a} />)}</View>
+              <Chip label={done.statusAvailable ? `Status · ${done.status}` : 'Status unavailable'} />
               <Btn title="Report another issue" onPress={() => setDone(null)} />
             </Card>
           ) : (
@@ -104,6 +109,25 @@ export default function Citizen() {
         </View>
 
         <View style={{ flex: wide ? 1 : undefined, width: wide ? undefined : '100%', minWidth: 0 }}>
+          <Card>
+            <Text style={{ color: C.teal, fontSize: 18, fontWeight: '700', marginBottom: 6 }}>Notifications</Text>
+            {!!notificationErr && <Err text={notificationErr} />}
+            {!notifications.length && !notificationErr ? (
+              <Text style={{ color: C.mist, fontSize: 14, marginTop: 8 }}>No status updates yet.</Text>
+            ) : notifications.map((notification) => (
+              <View key={notification.id} style={{ borderTopWidth: 1, borderColor: C.line, paddingVertical: 12, flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                <View style={{ flex: 1 }}>
+                  <Text style={{ color: C.snow, fontSize: 14, fontWeight: notification.isRead ? '400' : '700' }}>{notification.title}</Text>
+                  <Text style={{ color: C.mist, fontSize: 13, marginTop: 4 }}>{notification.message}</Text>
+                  <Text style={{ color: C.mist, fontSize: 11, marginTop: 4 }}>{fmt(notification.createdAt)}</Text>
+                </View>
+                {!notification.isRead && <Btn title="Mark read" ghost small onPress={async () => {
+                  try { await markNotificationRead(notification.id); await load(); }
+                  catch (e) { setNotificationErr(e.message); }
+                }} />}
+              </View>
+            ))}
+          </Card>
           <Card style={{ marginBottom: 0 }}>
             <Text style={{ color: C.teal, fontSize: 18, fontWeight: '700', marginBottom: 6 }}>My reports</Text>
             <Text style={{ color: C.mist, fontSize: 14, marginBottom: 6 }}>{reports.length} submitted</Text>
@@ -116,7 +140,9 @@ export default function Citizen() {
                   <Text style={{ color: C.mist, fontFamily: MONO, fontSize: 12, marginTop: 3 }}>#{short(r.id)}</Text>
                 </View>
                 <Text style={{ flex: 1, minWidth: 100, color: C.mist, fontSize: 13 }}>{fmt(r.createdAt)}</Text>
-                <View style={{ flex: 1.2, minWidth: 110, flexDirection: 'row', flexWrap: 'wrap', gap: 6 }}>{analysis(r).map((a) => <Chip key={a.label} {...a} />)}</View>
+                <View style={{ flex: 1.2, minWidth: 110 }}>
+                  <Chip label={r.statusAvailable ? `Status · ${r.status}` : 'Status unavailable'} />
+                </View>
               </View>
             ))}
           </Card>
