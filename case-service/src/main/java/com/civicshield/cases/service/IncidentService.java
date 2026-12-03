@@ -1,6 +1,7 @@
 package com.civicshield.cases.service;
 
 import com.civicshield.cases.api.CreateIncidentRequest;
+import com.civicshield.cases.api.ReportStatusResponse;
 import com.civicshield.cases.domain.Category;
 import com.civicshield.cases.domain.Incident;
 import com.civicshield.cases.domain.IncidentReport;
@@ -21,7 +22,10 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.EnumSet;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
@@ -50,16 +54,19 @@ public class IncidentService {
     private final IncidentReportRepository links;
     private final StatusChangeRepository history;
     private final WorkOrderGateway gateway;
+    private final CitizenNotificationService notificationService;
     private final JdbcTemplate jdbc;
     private final TransactionTemplate tx;
 
     public IncidentService(IncidentRepository incidents, IncidentReportRepository links,
                            StatusChangeRepository history, WorkOrderGateway gateway,
+                           CitizenNotificationService notificationService,
                            JdbcTemplate jdbc, PlatformTransactionManager transactionManager) {
         this.incidents = incidents;
         this.links = links;
         this.history = history;
         this.gateway = gateway;
+        this.notificationService = notificationService;
         this.jdbc = jdbc;
         this.tx = new TransactionTemplate(transactionManager);
     }
@@ -72,6 +79,7 @@ public class IncidentService {
     public CreateResult createFromReport(CreateIncidentRequest r, String caller) {
         Optional<Incident> known = findByAnyReportId(r.reportId());
         if (known.isPresent()) {
+            recordReporterIfMissing(r.reportId(), r.reporterUserId());
             return new CreateResult(known.get(), false);
         }
 
@@ -129,13 +137,46 @@ public class IncidentService {
             } else {
                 i.moveTo(next, Instant.now());
             }
-            history.save(StatusChange.of(id, from, next, changedBy, note, i.getUpdatedAt()));
-            return incidents.save(i);
+            StatusChange change = StatusChange.of(id, from, next, changedBy, note, i.getUpdatedAt());
+            history.save(change);
+            Incident saved = incidents.save(i);
+            notificationService.notifyStatusChange(saved, change);
+            return saved;
         });
     }
 
     public Incident get(UUID id) {
         return incidents.findById(id).orElseThrow(() -> new IncidentNotFoundException(id));
+    }
+
+    public DuplicateLinkResult linkDuplicateReport(UUID reportId, UUID reporterUserId, UUID duplicateOfReportId) {
+        return tx.execute(status -> {
+            Optional<Incident> alreadyLinked = findByAnyReportId(reportId);
+            if (alreadyLinked.isPresent()) {
+                recordReporterIfMissing(reportId, reporterUserId);
+                return DuplicateLinkResult.LINKED;
+            }
+
+            Optional<Incident> target = findByAnyReportId(duplicateOfReportId);
+            if (target.isEmpty()) {
+                return DuplicateLinkResult.TARGET_NOT_FOUND;
+            }
+
+            Incident locked = incidents.findForUpdate(target.get().getId())
+                    .orElseThrow(() -> new IncidentNotFoundException(target.get().getId()));
+            if (!GROUPABLE.contains(locked.getStatus())) {
+                return DuplicateLinkResult.TARGET_CLOSED;
+            }
+
+            alreadyLinked = findByAnyReportId(reportId);
+            if (alreadyLinked.isPresent()) {
+                recordReporterIfMissing(reportId, reporterUserId);
+                return DuplicateLinkResult.LINKED;
+            }
+
+            links.save(IncidentReport.link(reportId, locked.getId(), reporterUserId, Instant.now()));
+            return DuplicateLinkResult.LINKED;
+        });
     }
 
     public List<StatusChange> history(UUID id) {
@@ -160,7 +201,38 @@ public class IncidentService {
         return incidents.findAll(pageable).getContent();
     }
 
+    public List<ReportStatusResponse> reportStatuses(List<UUID> reportIds) {
+        Map<UUID, IncidentStatus> statuses = new LinkedHashMap<>();
+        incidents.findByReportIdIn(reportIds)
+                .forEach(incident -> statuses.put(incident.getReportId(), incident.getStatus()));
+
+        List<IncidentReport> linkedReports = links.findByReportIdIn(reportIds);
+        Map<UUID, UUID> incidentIdsByReport = new HashMap<>();
+        linkedReports.forEach(link -> incidentIdsByReport.put(link.getReportId(), link.getIncidentId()));
+        Map<UUID, IncidentStatus> statusByIncidentId = new HashMap<>();
+        incidents.findAllById(incidentIdsByReport.values()).forEach(
+                incident -> statusByIncidentId.put(incident.getId(), incident.getStatus()));
+        incidentIdsByReport.forEach((reportId, incidentId) -> {
+            IncidentStatus status = statusByIncidentId.get(incidentId);
+            if (status != null) {
+                statuses.put(reportId, status);
+            }
+        });
+
+        return reportIds.stream()
+                .distinct()
+                .filter(statuses::containsKey)
+                .map(reportId -> new ReportStatusResponse(reportId, statuses.get(reportId)))
+                .toList();
+    }
+
     private record Placement(Incident incident, boolean created) {
+    }
+
+    public enum DuplicateLinkResult {
+        LINKED,
+        TARGET_NOT_FOUND,
+        TARGET_CLOSED
     }
 
     /** Runs inside one transaction. The cluster lock serializes related reports that arrive together. */
@@ -180,18 +252,38 @@ public class IncidentService {
         Optional<Incident> target = findGroupTarget(groupKey, r.category());
         if (target.isPresent()) {
             Incident existing = target.get();
-            links.save(IncidentReport.link(r.reportId(), existing.getId(), Instant.now()));
+            links.save(IncidentReport.link(
+                    r.reportId(), existing.getId(), r.reporterUserId(), Instant.now()));
             log.info("Report {} attached to incident {} (cluster {})",
                     r.reportId(), existing.getId(), groupKey);
             return new Placement(existing, false);
         }
 
-        Incident i = Incident.create(r.reportId(), r.category(), r.description(),
+        Incident i = Incident.create(r.reportId(), r.reporterUserId(), r.category(), r.description(),
                 r.latitude(), r.longitude(), r.priority(), cluster,
                 r.abuseRiskLevel(), Instant.now());
         incidents.save(i);
         history.save(StatusChange.of(i.getId(), null, IncidentStatus.OPEN, caller, null, i.getCreatedAt()));
         return new Placement(i, true);
+    }
+
+    private void recordReporterIfMissing(UUID reportId, UUID reporterUserId) {
+        Optional<Incident> primary = incidents.findByReportId(reportId);
+        if (primary.isPresent()) {
+            Incident incident = primary.get();
+            if (incident.getReporterUserId() == null) {
+                incident.setReporterUserIdIfMissing(reporterUserId);
+                incidents.save(incident);
+            }
+            return;
+        }
+
+        links.findById(reportId).ifPresent(link -> {
+            if (link.getReporterUserId() == null) {
+                link.setReporterUserIdIfMissing(reporterUserId);
+                links.save(link);
+            }
+        });
     }
 
     private Optional<Incident> findByAnyReportId(UUID reportId) {

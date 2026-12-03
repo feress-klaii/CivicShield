@@ -30,7 +30,7 @@ spring:
         - id: case-service
           uri: ${CASE_SERVICE_URL:http://localhost:8083}
           predicates:
-            - Path=/api/v1/incidents,/api/v1/incidents/**
+            - Path=/api/v1/incidents,/api/v1/incidents/**,/api/v1/notifications,/api/v1/notifications/**
 
 management:
   endpoints:

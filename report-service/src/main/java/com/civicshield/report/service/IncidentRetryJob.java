@@ -19,8 +19,8 @@ import com.civicshield.report.entity.Report;
 import com.civicshield.report.repository.ReportRepository;
 
 /**
- * Finishes what a request could not: re-runs missing checks, sends held duplicates once
- * the switch is on, retries incidents case-service did not accept yet, and fills in the
+ * Finishes what a request could not: re-runs missing checks, links held duplicates to
+ * active incidents, retries reports case-service did not accept yet, and fills in the
  * abuse score of reports that were saved while abuse-service was down.
  * It assumes one running instance of report-service.
  */
@@ -84,7 +84,7 @@ public class IncidentRetryJob {
             Report saved = repository.save(report);
             log.info("Re-checked report {}: incident state {}", saved.getId(), saved.getIncidentState());
 
-            if (IncidentState.PENDING.equals(saved.getIncidentState())) {
+            if (dispatcher.shouldAttempt(saved)) {
                 dispatcher.attempt(saved, correlationId);
             }
         }

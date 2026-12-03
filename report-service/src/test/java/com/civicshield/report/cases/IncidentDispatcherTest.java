@@ -24,7 +24,7 @@ class IncidentDispatcherTest {
     }
 
     private static Report report() {
-        return new Report(UUID.randomUUID(), "user-1", "POTHOLE", "Big hole near the school",
+        return new Report(UUID.randomUUID(), UUID.randomUUID().toString(), "POTHOLE", "Big hole near the school",
                 36.8, 10.18, Instant.now());
     }
 
@@ -63,6 +63,65 @@ class IncidentDispatcherTest {
         }).attempt(report(), "c1");
 
         assertThat(saved.getIncidentState()).isEqualTo(IncidentState.PENDING);
+    }
+
+    @Test
+    void heldDuplicateLinksToExistingIncidentInsteadOfCreatingAnother() {
+        Report report = report();
+        report.setDuplicateOfReportId(UUID.randomUUID());
+        report.setIncidentState(IncidentState.HELD_DUPLICATE);
+        AtomicReference<CaseClient.DuplicateLinkRequest> sent = new AtomicReference<>();
+        CaseClient client = new CaseClient() {
+            @Override
+            public Outcome createIncident(IncidentRequest request, String correlationId) {
+                throw new AssertionError("link-only duplicates must not create incidents");
+            }
+
+            @Override
+            public Outcome linkDuplicate(DuplicateLinkRequest request, String correlationId) {
+                sent.set(request);
+                return Outcome.ACCEPTED;
+            }
+        };
+
+        Report saved = dispatcher(client).attempt(report, "c1");
+
+        assertThat(saved.getIncidentState()).isEqualTo(IncidentState.CREATED);
+        assertThat(sent.get().reportId()).isEqualTo(report.getId());
+        assertThat(sent.get().reporterUserId()).isEqualTo(UUID.fromString(report.getUserId()));
+        assertThat(sent.get().duplicateOfReportId()).isEqualTo(report.getDuplicateOfReportId());
+    }
+
+    @Test
+    void duplicateLinkFailuresRemainRetryableOrHeld() {
+        Report report = report();
+        report.setDuplicateOfReportId(UUID.randomUUID());
+        report.setIncidentState(IncidentState.HELD_DUPLICATE);
+        Report pending = dispatcher(new CaseClient() {
+            @Override
+            public Outcome createIncident(IncidentRequest request, String correlationId) {
+                return Outcome.REJECTED;
+            }
+
+            @Override
+            public Outcome linkDuplicate(DuplicateLinkRequest request, String correlationId) {
+                return Outcome.UNAVAILABLE;
+            }
+        }).attempt(report, "c1");
+        assertThat(pending.getIncidentState()).isEqualTo(IncidentState.PENDING);
+
+        Report held = dispatcher(new CaseClient() {
+            @Override
+            public Outcome createIncident(IncidentRequest request, String correlationId) {
+                return Outcome.REJECTED;
+            }
+
+            @Override
+            public Outcome linkDuplicate(DuplicateLinkRequest request, String correlationId) {
+                return Outcome.REJECTED;
+            }
+        }).attempt(report, "c1");
+        assertThat(held.getIncidentState()).isEqualTo(IncidentState.HELD_DUPLICATE);
     }
 
     @Test

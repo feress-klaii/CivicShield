@@ -33,6 +33,7 @@ public class SecurityConfig {
                         .dispatcherTypeMatchers(DispatcherType.ASYNC).permitAll()
                         .requestMatchers("/actuator/health").permitAll()
                         .requestMatchers("/api/v1/internal/**").hasRole("SERVICE")
+                        .requestMatchers("/api/v1/notifications/**").hasRole("CITIZEN")
                         .requestMatchers("/api/v1/incidents/**").hasAnyRole("OPERATOR", "ADMIN")
                         .anyRequest().authenticated())
                 .addFilterBefore(new JwtAuthenticationFilter(jwtService),

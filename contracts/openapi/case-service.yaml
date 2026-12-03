@@ -26,7 +26,8 @@ paths:
         IN_PROGRESS incident of the same category is attached to that incident:
         the answer is 200, no new work order is attempted, the priority is not
         changed, and the returned reportId is the first report's, not the one
-        sent. A matching RESOLVED or CLOSED incident is not reused. Idempotent
+        sent. Each attached report's reporter is retained for citizen status
+        notifications. A matching RESOLVED or CLOSED incident is not reused. Idempotent
         on reportId: sending the same
         reportId again returns the existing incident with status 200. The
         incident is always saved. The work order attempt happens afterwards,
@@ -63,6 +64,113 @@ paths:
           $ref: './error-model.yaml#/components/responses/Unauthorized'
         '403':
           $ref: './error-model.yaml#/components/responses/Forbidden'
+  /api/v1/internal/reports/duplicate-links:
+    post:
+      summary: Attach a confirmed duplicate to its existing incident
+      description: >
+        Service-only and blocked at the gateway. Unlike incident creation,
+        this operation never creates an incident or work order. It only links
+        the report to the active incident found through duplicateOfReportId.
+        Repeating a successful request is idempotent. A missing target returns
+        404 so report-service can retry; a resolved or closed target returns
+        409 and the duplicate remains held.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DuplicateReportLinkRequest'
+      responses:
+        '204':
+          description: The report is linked to the active incident.
+        '400':
+          $ref: './error-model.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: './error-model.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: './error-model.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: './error-model.yaml#/components/responses/NotFound'
+        '409':
+          description: The referenced incident is no longer active. Code DUPLICATE_TARGET_NOT_ACTIVE.
+          content:
+            application/json:
+              schema:
+                $ref: './error-model.yaml#/components/schemas/ErrorResponse'
+  /api/v1/internal/reports/statuses:
+    post:
+      summary: Look up incident statuses for report IDs
+      description: Service-only batch lookup used by report-service for citizen responses.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ReportStatusesRequest'
+      responses:
+        '200':
+          description: Reports linked to incidents; reports not linked are omitted.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ReportStatus'
+        '400':
+          $ref: './error-model.yaml#/components/responses/BadRequest'
+        '401':
+          $ref: './error-model.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: './error-model.yaml#/components/responses/Forbidden'
+  /api/v1/notifications:
+    get:
+      summary: List the signed-in citizen's notifications
+      description: CITIZEN only. Results are private to the authenticated user and newest first.
+      parameters:
+        - name: unreadOnly
+          in: query
+          schema: { type: boolean, default: false }
+        - name: page
+          in: query
+          schema: { type: integer, minimum: 0, default: 0 }
+        - name: size
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+      responses:
+        '200':
+          description: Notifications owned by the authenticated citizen.
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Notification'
+        '401':
+          $ref: './error-model.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: './error-model.yaml#/components/responses/Forbidden'
+  /api/v1/notifications/{id}/read:
+    patch:
+      summary: Mark an owned notification as read
+      description: CITIZEN only. A notification owned by another user is returned as not found.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        '200':
+          description: The updated notification.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Notification'
+        '401':
+          $ref: './error-model.yaml#/components/responses/Unauthorized'
+        '403':
+          $ref: './error-model.yaml#/components/responses/Forbidden'
+        '404':
+          $ref: './error-model.yaml#/components/responses/NotFound'
   /api/v1/incidents:
     get:
       summary: List incidents
@@ -125,7 +233,9 @@ paths:
         Roles OPERATOR and ADMIN. Only the transitions listed under
         IncidentStatus are allowed. Anything else, including setting the same
         status, returns 409 with code INVALID_STATUS_TRANSITION. Every accepted
-        change is added to the history. This never changes the work order state.
+        change is added to the history. For IN_PROGRESS and RESOLVED transitions,
+        notifications for every linked report owner are saved in the same
+        transaction. This never changes the work order state.
         Exception: an OPEN incident whose work order is AWAITING_REVIEW can be
         closed straight to CLOSED as spam. A note is then required (400 without
         one). Any other OPEN to CLOSED request returns 409.
@@ -300,7 +410,8 @@ components:
     Conflict:
       description: >
         The request conflicts with the current state. Code
-        INVALID_STATUS_TRANSITION or WORK_ORDER_NOT_ALLOWED.
+        INVALID_STATUS_TRANSITION, WORK_ORDER_NOT_ALLOWED, or
+        DUPLICATE_TARGET_NOT_ACTIVE.
       content:
         application/json:
           schema:
@@ -334,11 +445,15 @@ components:
       enum: [AWAITING_REVIEW, PENDING_WORK_ORDER, CREATED]
     CreateIncidentRequest:
       type: object
-      required: [reportId, category, description, latitude, longitude]
+      required: [reportId, reporterUserId, category, description, latitude, longitude]
       properties:
         reportId:
           type: string
           format: uuid
+        reporterUserId:
+          type: string
+          format: uuid
+          description: Authenticated reporter from report-service, used for status notifications.
         category:
           $ref: '#/components/schemas/Category'
         description:
@@ -363,6 +478,65 @@ components:
           description: Cluster id from correlation-service, stored only as an external reference.
         abuseRiskLevel:
           $ref: '#/components/schemas/AbuseRiskLevel'
+    DuplicateReportLinkRequest:
+      type: object
+      required: [reportId, reporterUserId, duplicateOfReportId]
+      properties:
+        reportId:
+          type: string
+          format: uuid
+        reporterUserId:
+          type: string
+          format: uuid
+        duplicateOfReportId:
+          type: string
+          format: uuid
+    ReportStatusesRequest:
+      type: object
+      required: [reportIds]
+      properties:
+        reportIds:
+          type: array
+          minItems: 1
+          maxItems: 100
+          items:
+            type: string
+            format: uuid
+    ReportStatus:
+      type: object
+      required: [reportId, status]
+      properties:
+        reportId:
+          type: string
+          format: uuid
+        status:
+          $ref: '#/components/schemas/IncidentStatus'
+    Notification:
+      type: object
+      required: [id, incidentId, title, message, type, isRead, createdAt]
+      properties:
+        id:
+          type: string
+          format: uuid
+        incidentId:
+          type: string
+          format: uuid
+        title:
+          type: string
+        message:
+          type: string
+        type:
+          type: string
+          enum: [INCIDENT_IN_PROGRESS, INCIDENT_RESOLVED]
+        isRead:
+          type: boolean
+        createdAt:
+          type: string
+          format: date-time
+        readAt:
+          type: string
+          format: date-time
+          nullable: true
     ChangeStatusRequest:
       type: object
       required: [status]

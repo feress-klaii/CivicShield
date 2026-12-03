@@ -4,10 +4,13 @@ import com.civicshield.cases.domain.Incident;
 import com.civicshield.cases.domain.IncidentStatus;
 import com.civicshield.cases.domain.WorkOrderState;
 import com.civicshield.cases.error.BadRequestException;
+import com.civicshield.cases.error.DuplicateReportTargetNotActiveException;
+import com.civicshield.cases.error.DuplicateReportTargetNotFoundException;
 import com.civicshield.cases.nearby.NearbyQuery;
 import com.civicshield.cases.nearby.NearbyReportsStreamer;
 import com.civicshield.cases.security.AuthenticatedPrincipal;
 import com.civicshield.cases.security.CorrelationIdFilter;
+import com.civicshield.cases.service.CitizenNotificationService;
 import com.civicshield.cases.service.CreateResult;
 import com.civicshield.cases.service.IncidentService;
 import jakarta.servlet.http.HttpServletRequest;
@@ -36,10 +39,13 @@ public class IncidentController {
 
     private final IncidentService service;
     private final NearbyReportsStreamer nearbyStreamer;
+    private final CitizenNotificationService notificationService;
 
-    public IncidentController(IncidentService service, NearbyReportsStreamer nearbyStreamer) {
+    public IncidentController(IncidentService service, NearbyReportsStreamer nearbyStreamer,
+                              CitizenNotificationService notificationService) {
         this.service = service;
         this.nearbyStreamer = nearbyStreamer;
+        this.notificationService = notificationService;
     }
 
     @PostMapping("/internal/incidents")
@@ -51,6 +57,44 @@ public class IncidentController {
                 ? ResponseEntity.created(URI.create("/api/v1/incidents/" + result.incident().getId()))
                 : ResponseEntity.ok();
         return response.body(IncidentResponse.from(result.incident()));
+    }
+
+    @PostMapping("/internal/reports/duplicate-links")
+    public ResponseEntity<Void> linkDuplicateReport(
+            @Valid @RequestBody DuplicateReportLinkRequest request) {
+        IncidentService.DuplicateLinkResult result = service.linkDuplicateReport(
+                request.reportId(), request.reporterUserId(), request.duplicateOfReportId());
+        return switch (result) {
+            case LINKED -> ResponseEntity.noContent().build();
+            case TARGET_NOT_FOUND -> throw new DuplicateReportTargetNotFoundException();
+            case TARGET_CLOSED -> throw new DuplicateReportTargetNotActiveException();
+        };
+    }
+
+    @PostMapping("/internal/reports/statuses")
+    public List<ReportStatusResponse> reportStatuses(
+            @Valid @RequestBody ReportStatusesRequest request) {
+        return service.reportStatuses(request.reportIds());
+    }
+
+    @GetMapping("/notifications")
+    public List<NotificationResponse> notifications(
+            @RequestParam(defaultValue = "false") boolean unreadOnly,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size,
+            @AuthenticationPrincipal AuthenticatedPrincipal caller) {
+        UUID userId = UUID.fromString(caller.subject());
+        return notificationService.list(userId, unreadOnly, page, size).stream()
+                .map(NotificationResponse::from)
+                .toList();
+    }
+
+    @PatchMapping("/notifications/{id}/read")
+    public NotificationResponse markNotificationRead(
+            @PathVariable UUID id,
+            @AuthenticationPrincipal AuthenticatedPrincipal caller) {
+        UUID userId = UUID.fromString(caller.subject());
+        return NotificationResponse.from(notificationService.markRead(userId, id));
     }
 
     @GetMapping("/incidents")

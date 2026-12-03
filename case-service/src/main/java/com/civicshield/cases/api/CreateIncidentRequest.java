@@ -12,6 +12,7 @@ import java.util.UUID;
 
 public record CreateIncidentRequest(
         @NotNull UUID reportId,
+        @NotNull UUID reporterUserId,
         @NotNull Category category,
         @NotBlank @Size(max = 1000) String description,
         @NotNull @DecimalMin("-90") @DecimalMax("90") Double latitude,

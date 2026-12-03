@@ -19,6 +19,9 @@ public class Incident {
     @Column(name = "report_id", nullable = false, unique = true, updatable = false)
     private UUID reportId;
 
+    @Column(name = "reporter_user_id")
+    private UUID reporterUserId;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 40)
     private Category category;
@@ -69,12 +72,13 @@ public class Incident {
     protected Incident() {
     }
 
-    public static Incident create(UUID reportId, Category category, String description,
+    public static Incident create(UUID reportId, UUID reporterUserId, Category category, String description,
                                   double latitude, double longitude, Priority priority,
                                   String clusterId, AbuseRiskLevel abuseRiskLevel, Instant now) {
         Incident i = new Incident();
         i.id = UUID.randomUUID();
         i.reportId = reportId;
+        i.reporterUserId = reporterUserId;
         i.category = category;
         i.description = description;
         i.latitude = latitude;
@@ -90,6 +94,13 @@ public class Incident {
         i.createdAt = now;
         i.updatedAt = now;
         return i;
+    }
+
+    public static Incident create(UUID reportId, Category category, String description,
+                                  double latitude, double longitude, Priority priority,
+                                  String clusterId, AbuseRiskLevel abuseRiskLevel, Instant now) {
+        return create(reportId, null, category, description, latitude, longitude,
+                priority, clusterId, abuseRiskLevel, now);
     }
 
     /** Applies an incident status change if the workflow allows it, otherwise throws and changes nothing. */
@@ -163,6 +174,16 @@ public class Incident {
 
     public UUID getReportId() {
         return reportId;
+    }
+
+    public UUID getReporterUserId() {
+        return reporterUserId;
+    }
+
+    public void setReporterUserIdIfMissing(UUID userId) {
+        if (reporterUserId == null) {
+            reporterUserId = userId;
+        }
     }
 
     public Category getCategory() {

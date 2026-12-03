@@ -4,6 +4,7 @@ import com.civicshield.user.dto.RegisterRequest;
 import com.civicshield.user.entity.Role;
 import com.civicshield.user.entity.User;
 import com.civicshield.user.exception.EmailAlreadyExistsException;
+import com.civicshield.user.exception.InvalidUserQueryException;
 import com.civicshield.user.repository.UserRepository;
 
 import org.junit.jupiter.api.Test;
@@ -108,5 +109,12 @@ class UserServiceTest {
 
         assertEquals("John", savedUser.getFirstName());
         assertEquals("Smith", savedUser.getLastName());
+    }
+
+    @Test
+    void listUsersRejectsInvalidPageBounds() {
+        assertThrows(InvalidUserQueryException.class, () -> userService.listUsers(-1, 20));
+        assertThrows(InvalidUserQueryException.class, () -> userService.listUsers(0, 101));
+        verifyNoInteractions(userRepository);
     }
 }

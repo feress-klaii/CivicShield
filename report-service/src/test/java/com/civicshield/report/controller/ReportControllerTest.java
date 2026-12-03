@@ -11,6 +11,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.boot.test.mock.mockito.MockBean;
 import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -25,9 +26,14 @@ import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
+import com.civicshield.report.cases.CaseClient;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.io.Decoders;
 import io.jsonwebtoken.security.Keys;
+import java.util.Map;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.when;
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -53,8 +59,18 @@ class ReportControllerTest {
     @Autowired
     MockMvc mockMvc;
 
+    @MockBean
+    CaseClient caseClient;
+
+    @org.junit.jupiter.api.BeforeEach
+    void caseServiceIsAvailable() {
+        when(caseClient.createIncident(any(), anyString())).thenReturn(CaseClient.Outcome.ACCEPTED);
+        when(caseClient.lookupStatuses(any(), anyString()))
+                .thenReturn(new CaseClient.StatusLookup(true, Map.of()));
+    }
+
     @Test
-    void createsReportForCitizen() throws Exception {
+    void citizenCreateResponseOmitsInternalAnalysisFields() throws Exception {
         UUID userId = UUID.randomUUID();
 
         mockMvc.perform(post("/api/v1/reports")
@@ -63,9 +79,13 @@ class ReportControllerTest {
                         .content(VALID_BODY))
                 .andExpect(status().isCreated())
                 .andExpect(header().exists(HttpHeaders.LOCATION))
-                .andExpect(jsonPath("$.userId").value(userId.toString()))
                 .andExpect(jsonPath("$.category").value("POTHOLE"))
-                .andExpect(jsonPath("$.flags[0]").value("UNCHECKED"));
+                .andExpect(jsonPath("$.status").value("RECEIVED"))
+                .andExpect(jsonPath("$.statusAvailable").value(true))
+                .andExpect(jsonPath("$.userId").doesNotExist())
+                .andExpect(jsonPath("$.flags").doesNotExist())
+                .andExpect(jsonPath("$.duplicateOfReportId").doesNotExist())
+                .andExpect(jsonPath("$.abuseScore").doesNotExist());
     }
 
     @Test

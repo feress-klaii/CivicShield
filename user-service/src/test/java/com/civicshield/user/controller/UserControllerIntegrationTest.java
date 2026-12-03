@@ -30,6 +30,7 @@ import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.util.Optional;
+import java.util.List;
 import java.util.UUID;
 
 import static org.hamcrest.Matchers.containsString;
@@ -109,6 +110,30 @@ class UserControllerIntegrationTest {
                                 """))
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.email").value("citizen@example.com"))
+                .andExpect(jsonPath("$.role").value("CITIZEN"));
+    }
+
+    @Test
+    void publicRegistrationIgnoresARequestedPrivilegedRole() throws Exception {
+        UserResponse response = new UserResponse(
+                userId, "citizen@example.com", "Jane", "Doe",
+                Role.CITIZEN, null
+        );
+        when(userService.register(any(RegisterRequest.class))).thenReturn(user);
+        when(userService.toUserResponse(user)).thenReturn(response);
+
+        mockMvc.perform(post("/api/v1/auth/register")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {
+                                  "email": "citizen@example.com",
+                                  "password": "StrongPass123",
+                                  "firstName": "Jane",
+                                  "lastName": "Doe",
+                                  "role": "ADMIN"
+                                }
+                                """))
+                .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.role").value("CITIZEN"));
     }
 
@@ -310,5 +335,37 @@ class UserControllerIntegrationTest {
 
         org.mockito.Mockito.verify(roleManagementService)
                 .changeRole(userId, targetId, Role.OPERATOR);
+    }
+
+    @Test
+    void administratorCanListUsersWithoutSensitiveFields() throws Exception {
+        user.setRole(Role.ADMIN);
+        when(jwtService.extractUserId("admin-token")).thenReturn(userId);
+        when(userRepository.findById(userId)).thenReturn(Optional.of(user));
+        when(jwtService.isTokenValid("admin-token", user)).thenReturn(true);
+        when(userService.listUsers(0, 20)).thenReturn(List.of(
+                new UserResponse(userId, "citizen@example.com", "Jane", "Doe", Role.CITIZEN, null)
+        ));
+
+        mockMvc.perform(get("/api/v1/users")
+                        .header("Authorization", "Bearer admin-token"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].email").value("citizen@example.com"))
+                .andExpect(jsonPath("$[0].role").value("CITIZEN"))
+                .andExpect(jsonPath("$[0].passwordHash").doesNotExist());
+    }
+
+    @Test
+    void citizenCannotListUsers() throws Exception {
+        when(jwtService.extractUserId("citizen-token")).thenReturn(userId);
+        when(userRepository.findById(userId)).thenReturn(Optional.of(user));
+        when(jwtService.isTokenValid("citizen-token", user)).thenReturn(true);
+
+        mockMvc.perform(get("/api/v1/users")
+                        .header("Authorization", "Bearer citizen-token"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.code").value("FORBIDDEN"));
+
+        org.mockito.Mockito.verifyNoInteractions(userService);
     }
 }

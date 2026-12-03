@@ -12,6 +12,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
+import java.util.List;
 import java.util.UUID;
 
 @RestController
@@ -33,6 +34,13 @@ public class UserController {
             @AuthenticationPrincipal User user) {
 
         return ResponseEntity.ok(userService.toUserResponse(user));
+    }
+
+    @GetMapping
+    public List<UserResponse> listUsers(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) {
+        return userService.listUsers(page, size);
     }
 
     @PatchMapping("/{userId}/role")

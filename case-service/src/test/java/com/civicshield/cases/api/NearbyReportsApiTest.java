@@ -87,7 +87,8 @@ class NearbyReportsApiTest {
     }
 
     private String createIncident(UUID reportId) throws Exception {
-        String body = "{\"reportId\":\"" + reportId + "\",\"category\":\"POTHOLE\","
+        String body = "{\"reportId\":\"" + reportId + "\",\"reporterUserId\":\"" + reportId
+                + "\",\"category\":\"POTHOLE\","
                 + "\"description\":\"Large pothole near the school\",\"latitude\":36.8,\"longitude\":10.18,"
                 + "\"priority\":\"HIGH\",\"clusterId\":\"own-" + reportId + "\",\"abuseRiskLevel\":\"LOW\"}";
         String json = mvc.perform(post("/api/v1/internal/incidents")

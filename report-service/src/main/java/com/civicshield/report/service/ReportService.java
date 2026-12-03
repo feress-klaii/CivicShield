@@ -17,9 +17,10 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 
 import com.civicshield.report.cases.IncidentDispatcher;
-import com.civicshield.report.cases.IncidentState;
+import com.civicshield.report.cases.CaseClient;
 import com.civicshield.report.check.AbuseCheck;
 import com.civicshield.report.check.DuplicateCheck;
+import com.civicshield.report.dto.CitizenReportResponse;
 import com.civicshield.report.dto.CreateReportRequest;
 import com.civicshield.report.entity.Report;
 import com.civicshield.report.exception.ReportNotFoundException;
@@ -75,7 +76,7 @@ public class ReportService {
                 saved.getId(), saved.getFlags(), saved.getIncidentState());
 
         // The incident is only requested once the duplicate check has answered.
-        if (IncidentState.PENDING.equals(saved.getIncidentState())) {
+        if (dispatcher.shouldAttempt(saved)) {
             saved = dispatcher.attempt(saved, correlationId);
         }
         return saved;
@@ -96,6 +97,30 @@ public class ReportService {
             throw new AccessDeniedException("Report belongs to another user");
         }
         return report;
+    }
+
+    public boolean canViewAnalysis(AuthenticatedUser user) {
+        return isStaff(user);
+    }
+
+    public CitizenReportResponse citizenResponse(Report report, String correlationId) {
+        return citizenResponses(List.of(report), correlationId).get(0);
+    }
+
+    public List<CitizenReportResponse> citizenResponses(List<Report> reports, String correlationId) {
+        if (reports.isEmpty()) {
+            return List.of();
+        }
+        CaseClient.StatusLookup lookup = dispatcher.lookupStatuses(
+                reports.stream().map(Report::getId).toList(), correlationId);
+        return reports.stream()
+                .map(report -> {
+                    String status = lookup.available()
+                            ? lookup.statuses().getOrDefault(report.getId(), "RECEIVED")
+                            : "UNKNOWN";
+                    return CitizenReportResponse.from(report, status, lookup.available());
+                })
+                .toList();
     }
 
     private CompletableFuture<Optional<AbuseCheck.Result>> abuseAsync(
