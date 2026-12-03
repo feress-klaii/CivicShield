@@ -234,6 +234,20 @@ public class GlobalExceptionHandler {
                 request
         );
     }
+
+    @ExceptionHandler(InvalidUserQueryException.class)
+    public ResponseEntity<ErrorResponse> handleInvalidUserQuery(
+            InvalidUserQueryException exception,
+            HttpServletRequest request) {
+
+        return buildResponse(
+                HttpStatus.BAD_REQUEST,
+                "VALIDATION_ERROR",
+                "page must be 0 or more and size must be between 1 and 100.",
+                request
+        );
+    }
+
     @ExceptionHandler(Exception.class)
     public ResponseEntity<ErrorResponse> handleUnexpectedException(
             Exception exception,
